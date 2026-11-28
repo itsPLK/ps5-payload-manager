@@ -46,6 +46,7 @@ Please [open a new Issue](https://github.com/itsPLK/ps5-payload-manager/issues/n
 | **English** | `en-US` |
 | **French** | `fr-FR` |
 | **German** | `de-DE` |
+| **Hungarian** | `hu-HU` |
 | **Italian** | `it-IT` |
 | **Japanese** | `ja-JP` |
 | **Korean** | `ko-KR` |

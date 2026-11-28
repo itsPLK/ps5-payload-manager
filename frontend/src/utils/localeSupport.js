@@ -2,7 +2,7 @@
 export const LANGUAGE_NAMES = {
   'en-US': 'English', 'nl-NL': 'Nederlands', 'pl-PL': 'Polski',
   'de-DE': 'Deutsch', 'fr-FR': 'Français', 'es-ES': 'Español',
-  'it-IT': 'Italiano', 'pt-BR': 'Português (Brasil)', 'ru-RU': 'Русский',
+  'it-IT': 'Italiano', 'hu-HU': 'Magyar', 'pt-BR': 'Português (Brasil)', 'ru-RU': 'Русский',
   'uk-UA': 'Українська', 'ar-SA': 'العربية', 'fa-IR': 'فارسی',
   'tr-TR': 'Türkçe', 'zh-CN': '简体中文', 'zh-TW': '繁體中文',
   'ja-JP': '日本語', 'ko-KR': '한국어', 'ro-RO': 'Română', 'th-TH': 'ไทย',
