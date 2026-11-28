@@ -48,6 +48,59 @@ static int wait_writable(int fd, long long deadline, PayloadLaunchCancelled canc
         } else if (ready<0 && errno!=EINTR) return -1;
     }
 }
+/* One nonblocking connect. On failure errno holds the real cause, including
+ * ECONNREFUSED reported asynchronously through POLLERR/SO_ERROR. */
+static int connect_attempt(int sock, const struct sockaddr_in *address, long long deadline,
+                           PayloadLaunchCancelled cancelled, void *context) {
+    if (!connect(sock,(const struct sockaddr *)address,sizeof(*address))) return 0;
+    if (errno!=EINPROGRESS && errno!=EWOULDBLOCK && errno!=EINTR) return -1;
+    int waited=wait_writable(sock,deadline,cancelled,context);
+    int wait_errno=errno;
+    int socket_error=0; socklen_t length=sizeof(socket_error);
+    if (getsockopt(sock,SOL_SOCKET,SO_ERROR,&socket_error,&length)) return -1;
+    if (socket_error) { errno=socket_error; return -1; }
+    if (waited) { errno=wait_errno; return -1; }
+    return 0;
+}
+/* Launching an elfldr payload replaces the running loader, and port 9021
+ * refuses connections until the new one has started (about 1-1.5 s on a
+ * PS5). Autoload sends the next entry 500 ms later, so entries right after
+ * elfldr failed with "0 bytes sent" (#154). A refused connection on loopback
+ * fails instantly, so retry refusals until the connect deadline instead of
+ * failing the launch. Any other error fails immediately. */
+#ifndef PLDMGR_LOADER_RETRY_MS
+#define PLDMGR_LOADER_RETRY_MS 250
+#endif
+static int connect_loader(PayloadLaunchCancelled cancelled, void *context) {
+    struct sockaddr_in address={0};
+    address.sin_family=AF_INET;
+    address.sin_port=htons(ELFLDR_PORT);
+    address.sin_addr.s_addr=inet_addr("127.0.0.1");
+    long long deadline=launch_now_ms()+PLDMGR_LOADER_CONNECT_MS;
+    int attempts=0;
+    for (;;) {
+        if (launch_cancelled(cancelled,context)) return -1;
+        int sock=socket(AF_INET,SOCK_STREAM,0);
+        if (sock<0) return -1;
+        int flags=fcntl(sock,F_GETFL,0);
+        if (flags<0 || fcntl(sock,F_SETFL,flags|O_NONBLOCK)<0) { int err=errno; close(sock); errno=err; return -1; }
+        attempts++;
+        if (!connect_attempt(sock,&address,deadline,cancelled,context)) {
+            if (attempts>1) pldmgr_log("[PLDMGR] Loader accepted connection after %d attempts.\n",attempts);
+            return sock;
+        }
+        int err=errno;
+        close(sock);
+        if (err!=ECONNREFUSED) { errno=err; return -1; }
+        if (attempts==1) pldmgr_log("[PLDMGR] Loader refused connection; retrying for up to %d ms...\n",PLDMGR_LOADER_CONNECT_MS);
+        long long resume=launch_now_ms()+PLDMGR_LOADER_RETRY_MS;
+        if (resume>=deadline) { errno=ECONNREFUSED; return -1; }
+        while (launch_now_ms()<resume) {
+            if (launch_cancelled(cancelled,context)) return -1;
+            usleep(25000);
+        }
+    }
+}
 static int launch_elf(const char *path, PayloadLaunchCancelled cancelled, void *context, int self_update) {
     if (launch_cancelled(cancelled,context)) return -1;
     char canonical[PATH_MAX];
@@ -58,28 +111,11 @@ static int launch_elf(const char *path, PayloadLaunchCancelled cancelled, void *
             slot_version_compare(version, MENU_VERSION) <= 0) { close(fd); return -1; }
     }
     if (fd<0) { pldmgr_log("[PLDMGR] Payload path rejected: %s\n",path ? path : "(null)"); return -1; }
-    int sock=socket(AF_INET,SOCK_STREAM,0);
-    if (sock<0) { close(fd); return -1; }
-    int flags=fcntl(sock,F_GETFL,0);
-    int error=flags<0 || fcntl(sock,F_SETFL,flags|O_NONBLOCK)<0;
-    struct sockaddr_in address={0};
-    address.sin_family=AF_INET;
-    address.sin_port=htons(ELFLDR_PORT);
-    address.sin_addr.s_addr=inet_addr("127.0.0.1");
-    long long deadline=launch_now_ms()+PLDMGR_LOADER_CONNECT_MS;
-    if (!error && !launch_cancelled(cancelled,context)) {
-        if (connect(sock,(struct sockaddr *)&address,sizeof(address))<0) {
-            if (errno!=EINPROGRESS && errno!=EWOULDBLOCK && errno!=EINTR) error=1;
-            else if (wait_writable(sock,deadline,cancelled,context)) error=1;
-            else {
-                int socket_error=0; socklen_t length=sizeof(socket_error);
-                if (getsockopt(sock,SOL_SOCKET,SO_ERROR,&socket_error,&length) || socket_error) error=1;
-            }
-        }
-    } else error=1;
-    if (error) pldmgr_log("[PLDMGR] Loader connection failed, timed out, or cancelled.\n");
+    int sock=connect_loader(cancelled,context);
+    int error=sock<0;
+    if (error) pldmgr_log("[PLDMGR] Loader connection failed, timed out, or cancelled (%s).\n",strerror(errno));
     size_t total=0;
-    deadline=launch_now_ms()+PLDMGR_LOADER_TRANSFER_MS;
+    long long deadline=launch_now_ms()+PLDMGR_LOADER_TRANSFER_MS;
     char buffer[8192];
     while (!error) {
         if (launch_cancelled(cancelled,context) || launch_now_ms()>=deadline) { error=1; break; }
@@ -103,7 +139,8 @@ static int launch_elf(const char *path, PayloadLaunchCancelled cancelled, void *
         }
     }
     if (!total) error=1;
-    close(sock); close(fd);
+    if (sock>=0) close(sock);
+    close(fd);
     if (!error && !self_update) history_mgr_add(canonical);
     pldmgr_log("[PLDMGR] Loader transfer %s (%zu bytes sent).\n",error ? "failed or cancelled" : "complete",total);
     return error ? -1 : 0;

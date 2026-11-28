@@ -34,6 +34,14 @@ If you are using an older version and don't want to update the entire autoloader
 ### Standalone / Manual Loading
 You can also manually load the manager like any other `.elf` file. Grab the latest version from the [Releases](https://github.com/itsPLK/ps5-payload-manager/releases) page.
 
+## Autoload
+The **Autoload** tab runs a sequence of payloads every time Payload Manager starts.
+
+- **Autoload Delay** (in Settings) is the wait *before* the sequence starts.
+- **Add Delay** inserts a pause *between* two entries, for payloads that need time to start before the next one is sent.
+
+**If `elfldr` is in your autoload list**, put it at the end of the list or add a delay of a few seconds right after it. Launching `elfldr` replaces the loader that is already running, and the new one needs a moment to start. Payloads sent during that moment can fail. You only need `elfldr` in the list if you want to send payloads remotely from other devices.
+
 ## Custom Repositories
 You can add third-party payload repositories to the manager. To learn how to create your own repository JSON and host it, see the [Custom Repositories Guide](CUSTOM_REPOSITORIES.md).
 
