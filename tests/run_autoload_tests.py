@@ -18,7 +18,7 @@ os.environ.setdefault('TSAN_OPTIONS','halt_on_error=1')
 with tempfile.TemporaryDirectory(prefix='pldmgr-autoload-') as temp:
     build=Path(temp);storage=build/'data';storage.mkdir()
     (build/'pldmgr.h').write_text((ROOT/'include/pldmgr.h').read_text().replace('/data/pldmgr',str(storage)))
-    flags=shlex.split(os.environ.get('HOST_CC','clang'))+['-std=c11','-D_DEFAULT_SOURCE','-g','-O1','-Wall','-Wextra','-pthread','-ffunction-sections','-fdata-sections','-I'+str(build),'-Iinclude', '-DPLDMGR_FRONTEND_WAIT_MS=2000', '-fno-omit-frame-pointer', '-fsanitize=thread' if args.thread_sanitize else '-fsanitize=address,undefined']
+    flags=shlex.split(os.environ.get('HOST_CC','clang'))+['-std=c11','-D_DEFAULT_SOURCE','-g','-O1','-Wall','-Wextra','-pthread','-ffunction-sections','-fdata-sections','-I'+str(build),'-Iinclude', '-DPLDMGR_FRONTEND_WAIT_MS=2000', '-DPLDMGR_RETURN_HOME_DELAY_MS=300', '-fno-omit-frame-pointer', '-fsanitize=thread' if args.thread_sanitize else '-fsanitize=address,undefined']
     objects=[]
     for name in ['autoload','config','json_helpers','utils']:
         source=f'src/{name}.c';extra=['-include','tests/autoload_hooks.h'] if name=='autoload' else []
@@ -37,7 +37,7 @@ void pldmgr_autoload_get_snapshot(AutoloadSnapshot *out) {
             snapshot.write_text(old);source=str(snapshot)
         obj=build/(name+'.o');subprocess.run(flags+extra+['-c',source,'-o',str(obj)],cwd=ROOT,check=True);objects.append(str(obj))
     binary=build/'autoload_tests';subprocess.run(flags+objects+['tests/autoload_driver.c','-Wl,-dead_strip' if sys.platform=='darwin' else '-Wl,--gc-sections','-o',str(binary)],cwd=ROOT,check=True)
-    cases=['counters'] if args.legacy else ['counters','reset','wait','delay','progress','send','snapshot','invalid','concurrency','thread','unicode','allocation','timeout']
+    cases=['counters'] if args.legacy else ['counters','reset','wait','delay','progress','send','snapshot','invalid','concurrency','thread','unicode','allocation','timeout','home']
     for case in cases:
         result=subprocess.run([str(binary),case],cwd=ROOT,text=True,capture_output=True,timeout=15)
         if args.legacy:

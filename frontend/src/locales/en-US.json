@@ -254,5 +254,7 @@
   "payload_detail.loading_release": "Loading release details...",
   "payload_detail.no_release_notes": "No release notes available for this version.",
   "settings.autoload_return_title": "Return After Autoload",
-  "settings.autoload_return_desc": "Automatically return to the dashboard 3 seconds after all payloads load successfully."
+  "settings.autoload_return_desc": "Automatically return to the dashboard 3 seconds after all payloads load successfully.",
+  "settings.autoload_home_title": "Go Home After Autoload",
+  "settings.autoload_home_desc": "Go to the PS5 home screen 3 seconds after all payloads load successfully, closing the browser. Only applies when Payload Manager opened the browser itself."
 }

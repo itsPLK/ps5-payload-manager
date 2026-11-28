@@ -14,7 +14,11 @@
 #include "json_helpers.h"
 #include "slot.h"
 #include "ps5_launcher.h"
+#include "shell_ui.h"
 
+#ifndef PLDMGR_RETURN_HOME_DELAY_MS
+#define PLDMGR_RETURN_HOME_DELAY_MS 3000
+#endif
 #ifndef PLDMGR_FRONTEND_WAIT_MS
 #define PLDMGR_FRONTEND_WAIT_MS 5000
 #endif
@@ -28,7 +32,7 @@ static pthread_mutex_t lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t state_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t worker_thread;
-static int owned, running, cancel_requested, frontend_ready;
+static int owned, running, cancel_requested, frontend_ready, home_cancelled;
 static long long countdown_end, entry_delay_end;
 static AutoloadSnapshot status = {.state=AUTOLOAD_DISABLED, .remaining=-1, .remaining_ms=-1000,.entry_index=-1};
 
@@ -174,6 +178,32 @@ static void finish(AutoloadState state) {
     pthread_cond_broadcast(&state_cond);
     pthread_mutex_unlock(&state_mutex);
 }
+/* #145: after a fully successful autoload in the browser Payload Manager
+ * opened itself, optionally go to the home screen (the system then closes
+ * the browser). Runs after finish() so the results stay visible meanwhile.
+ * Dismissing the results (autoload reset) or shutting down cancels it. */
+static void return_home_after_success(const PldmgrConfig *cfg) {
+    pthread_mutex_lock(&state_mutex);
+    int clean=status.state==AUTOLOAD_DONE && !status.failed && !status.skipped;
+    pthread_mutex_unlock(&state_mutex);
+    if (!clean || !cfg->auto_browser_open || !cfg->autoload_return_home) return;
+    pldmgr_log("[Autoload] Returning to the home screen shortly...\n");
+    long long end=now_ms()+PLDMGR_RETURN_HOME_DELAY_MS;
+    pthread_mutex_lock(&state_mutex);
+    while (!home_cancelled && now_ms()<end) {
+        struct timespec wake;
+        clock_gettime(CLOCK_REALTIME, &wake);
+        wake.tv_nsec += 100000000;
+        if (wake.tv_nsec >= 1000000000) { wake.tv_sec++; wake.tv_nsec -= 1000000000; }
+        pthread_cond_timedwait(&state_cond, &state_mutex, &wake);
+    }
+    int stop=home_cancelled;
+    pthread_mutex_unlock(&state_mutex);
+    PldmgrConfig latest; config_read(&latest);
+    if (stop || !latest.autoload_return_home) { pldmgr_log("[Autoload] Return to home screen cancelled.\n"); return; }
+    if (!ps5_browser_running()) { pldmgr_log("[Autoload] Browser is not open; staying put.\n"); return; }
+    if (!ps5_return_to_home()) pldmgr_log("[Autoload] Returned to the home screen.\n");
+}
 static void *autoload_worker(void *argument) {
     (void)argument;
     SequenceEntry *entries=NULL; size_t count=0;
@@ -295,7 +325,9 @@ static void *autoload_worker(void *argument) {
         if (wait_until(now_ms()+500,0)) goto aborted;
     }
     free(entries); finish(AUTOLOAD_DONE);
-    pldmgr_log("[Autoload] Sequence complete.\n"); return NULL;
+    pldmgr_log("[Autoload] Sequence complete.\n");
+    return_home_after_success(&cfg);
+    return NULL;
 aborted:
     free(entries); finish(AUTOLOAD_ABORTED);
     pldmgr_log("[Autoload] Sequence aborted.\n"); return NULL;
@@ -305,7 +337,7 @@ int pldmgr_autoload_start(void) {
     if (owned) { pthread_mutex_unlock(&lifecycle_mutex); return 0; }
     pthread_mutex_lock(&state_mutex);
     status=(AutoloadSnapshot){.state=AUTOLOAD_WAITING,.remaining=-1,.remaining_ms=-1000,.entry_index=-1};
-    cancel_requested=0; frontend_ready=0; countdown_end=0; entry_delay_end=0; running=1;
+    cancel_requested=0; frontend_ready=0; home_cancelled=0; countdown_end=0; entry_delay_end=0; running=1;
     int result=pthread_create(&worker_thread,NULL,autoload_worker,NULL);
     if (result) { running=0;status.state=AUTOLOAD_FAILED; }
     else owned=1;
@@ -323,6 +355,9 @@ void pldmgr_autoload_stop(void) {
     pthread_mutex_lock(&lifecycle_mutex);
     if (owned) {
         pldmgr_autoload_abort();
+        pthread_mutex_lock(&state_mutex);
+        home_cancelled=1; pthread_cond_broadcast(&state_cond);
+        pthread_mutex_unlock(&state_mutex);
         pthread_join(worker_thread,NULL);
         owned=0;
     }
@@ -333,6 +368,7 @@ void pldmgr_autoload_reset(void) {
     if (!running) {
         status=(AutoloadSnapshot){.state=AUTOLOAD_DISABLED,.remaining=-1,.remaining_ms=-1000,.entry_index=-1};
         countdown_end=0; entry_delay_end=0;
+        home_cancelled=1; pthread_cond_broadcast(&state_cond);
     }
     pthread_mutex_unlock(&state_mutex);
 }

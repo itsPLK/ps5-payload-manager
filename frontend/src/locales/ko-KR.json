@@ -252,5 +252,7 @@
   "payload_detail.loading_release": "릴리스 세부 정보 로딩 중...",
   "payload_detail.no_release_notes": "이 버전의 릴리스 노트가 없습니다.",
   "settings.autoload_return_title": "자동 로딩 후 돌아가기",
-  "settings.autoload_return_desc": "모든 페이로드가 성공적으로 로드되면 3초 후 대시보드로 자동으로 돌아갑니다."
+  "settings.autoload_return_desc": "모든 페이로드가 성공적으로 로드되면 3초 후 대시보드로 자동으로 돌아갑니다.",
+  "settings.autoload_home_title": "자동 로딩 후 홈으로",
+  "settings.autoload_home_desc": "모든 페이로드가 성공적으로 로드되면 3초 후 PS5 홈 화면으로 이동하고 브라우저를 닫습니다. Payload Manager가 직접 브라우저를 연 경우에만 적용됩니다."
 }

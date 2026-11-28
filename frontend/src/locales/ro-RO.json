@@ -256,5 +256,7 @@
   "payload_detail.loading_release": "Se încarcă detaliile versiunii...",
   "payload_detail.no_release_notes": "Nicio notă de lansare disponibilă pentru această versiune.",
   "settings.autoload_return_title": "Revenire după încărcarea automată",
-  "settings.autoload_return_desc": "Revino automat la panoul principal la 3 secunde după încărcarea cu succes a tuturor payload-urilor."
+  "settings.autoload_return_desc": "Revino automat la panoul principal la 3 secunde după încărcarea cu succes a tuturor payload-urilor.",
+  "settings.autoload_home_title": "Ecranul principal după încărcarea automată",
+  "settings.autoload_home_desc": "Mergi la ecranul principal al PS5 la 3 secunde după încărcarea cu succes a tuturor payload-urilor, închizând browserul. Se aplică doar dacă Payload Manager a deschis browserul."
 }

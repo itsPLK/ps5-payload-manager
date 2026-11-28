@@ -24,7 +24,8 @@ SRCS := src/main.c src/http_server.c src/config.c src/log_server.c \
         src/sha256.c src/json_helpers.c src/repository.c src/sources.c \
         src/payload_mgr.c src/process_mgr.c \
         src/ps5_launcher.c src/notification.c src/utils.c src/autoload.c \
-        src/app_installer.c src/history_mgr.c src/slot.c src/http_probe.c
+        src/app_installer.c src/history_mgr.c src/slot.c src/http_probe.c \
+        src/shell_ui.c
 OBJS := $(SRCS:.c=.o)
 ELF  := pldmgr.elf
 

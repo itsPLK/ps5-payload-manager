@@ -254,5 +254,7 @@
   "payload_detail.loading_release": "در حال بارگیری جزئیات انتشار...",
   "payload_detail.no_release_notes": "یادداشت انتشاری برای این نسخه موجود نیست.",
   "settings.autoload_return_title": "بازگشت پس از بارگیری خودکار",
-  "settings.autoload_return_desc": "۳ ثانیه پس از بارگیری موفق همه پیلودها، به‌طور خودکار به داشبورد بازگردید."
+  "settings.autoload_return_desc": "۳ ثانیه پس از بارگیری موفق همه پیلودها، به‌طور خودکار به داشبورد بازگردید.",
+  "settings.autoload_home_title": "رفتن به صفحه اصلی پس از بارگیری خودکار",
+  "settings.autoload_home_desc": "۳ ثانیه پس از بارگیری موفق همه پیلودها، به صفحه اصلی PS5 بروید و مرورگر بسته شود. فقط زمانی اعمال می‌شود که Payload Manager خودش مرورگر را باز کرده باشد."
 }

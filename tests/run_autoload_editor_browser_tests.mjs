@@ -427,6 +427,13 @@ try {
       await eventually(() => evaluate(`${returnSwitch}.getAttribute('aria-checked') === 'true'`), 'auto-return switch did not reflect the saved setting')
       await evaluate(`${returnSwitch}.click()`)
       await eventually(() => stored.AUTOLOAD_RETURN_TO_DASHBOARD === false, 'auto-return setting did not turn off')
+      const homeSwitch = `document.querySelector('button[role="switch"][aria-label="Go Home After Autoload"]')`
+      assert.equal(await evaluate(`${homeSwitch}.getAttribute('aria-checked')`), 'false', 'return-home should default to off')
+      await evaluate(`${homeSwitch}.click()`)
+      await eventually(() => stored.AUTOLOAD_RETURN_HOME === true, 'return-home setting did not save')
+      await eventually(() => evaluate(`${homeSwitch}.getAttribute('aria-checked') === 'true'`), 'return-home switch did not reflect the saved setting')
+      await evaluate(`${homeSwitch}.click()`)
+      await eventually(() => stored.AUTOLOAD_RETURN_HOME === false, 'return-home setting did not turn off')
       await evaluate(`document.querySelector('button[role="switch"][aria-label="Dashboard Payload Icons"]').click()`)
       await eventually(() => stored.SHOW_DASHBOARD_ICONS === false, 'icon setting did not save')
       await clickText('Dashboard')

@@ -35,6 +35,10 @@ int ps5_launch_elf_cancellable(const char *path,PayloadLaunchCancelled cancelled
     launches++;return 0;
 }
 int ps5_launch_elf(const char *path) { return ps5_launch_elf_cancellable(path,NULL,NULL); }
+/* Shell UI is PS5-only; record calls instead (#145). */
+static _Atomic int browser_up=1, home_calls;
+int ps5_browser_running(void) { return browser_up; }
+int ps5_return_to_home(void) { home_calls++; return 0; }
 static long long now_ms(void) { struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (long long)t.tv_sec*1000+t.tv_nsec/1000000; }
 static void setup(const char *list,int browser,int delay) {
     PldmgrConfig cfg={.autoload_enabled=1,.auto_browser_open=browser,.autoload_delay=delay};
@@ -163,6 +167,31 @@ static void frontend_timeout(void) {
     wait_state(AUTOLOAD_DONE);pldmgr_autoload_stop();CHECK(now_ms()-begin>=2000 && launches==1);
     puts("Autoload frontend timeout: one sequence starts without a frontend after the bounded wait");
 }
+/* Return home only after a clean run in the browser Payload Manager opened,
+ * after the delay, and never once the results were dismissed or stopped. */
+static void home_run(const char *list,int browser,int home,int up) {
+    PldmgrConfig cfg={.autoload_enabled=1,.auto_browser_open=browser,.autoload_delay=0,.autoload_return_home=home};
+    CHECK(!config_write(&cfg)); CHECK(!write_file_text(AUTOLOAD_CONFIG_PATH,list,strlen(list)));
+    browser_up=up; home_calls=0; CHECK(!pldmgr_autoload_start()); if(browser)pldmgr_autoload_frontend_ready();
+}
+static int home_after(int wait_ms) { long long end=now_ms()+wait_ms; while(now_ms()<end && !home_calls)usleep(1000); return home_calls; }
+static void return_home(void) {
+    home_run("local/ok",1,1,1); wait_state(AUTOLOAD_DONE); long long done=now_ms();
+    CHECK(home_after(2000)==1 && now_ms()-done>=280); pldmgr_autoload_stop();
+    struct { const char *list; int browser,home,up; } blocked_cases[]={
+        {"local/ok",1,0,1}, {"local/ok\nlocal/fail",1,1,1}, {"local/ok\npldmgr.elf",1,1,1},
+        {"local/ok",0,1,1}, {"local/ok",1,1,0} };
+    for(size_t i=0;i<sizeof(blocked_cases)/sizeof(*blocked_cases);i++) {
+        home_run(blocked_cases[i].list,blocked_cases[i].browser,blocked_cases[i].home,blocked_cases[i].up);
+        wait_state(AUTOLOAD_DONE); CHECK(home_after(700)==0); pldmgr_autoload_stop();
+    }
+    home_run("local/ok",1,1,1); wait_state(AUTOLOAD_DONE); pldmgr_autoload_reset(); CHECK(home_after(700)==0); pldmgr_autoload_stop();
+    home_run("local/ok",1,1,1); wait_state(AUTOLOAD_DONE);
+    PldmgrConfig off={.autoload_enabled=1,.auto_browser_open=1}; CHECK(!config_write(&off)); CHECK(home_after(700)==0); pldmgr_autoload_stop();
+    home_run("local/ok",1,1,1); wait_state(AUTOLOAD_DONE); long long begin=now_ms(); pldmgr_autoload_stop();
+    CHECK(now_ms()-begin<200 && home_calls==0);
+    puts("Autoload return home: clean run after delay; not when off, failed, skipped, browser not opened by us or closed, dismissed, disabled meanwhile or stopped");
+}
 static void thread_failure(void) {
     setup("local/ok",0,0);fail_thread=1;CHECK(pldmgr_autoload_start()==-1);wait_state(AUTOLOAD_FAILED);pldmgr_autoload_stop();
     fail_thread=0;CHECK(!pldmgr_autoload_start());wait_state(AUTOLOAD_DONE);pldmgr_autoload_stop();CHECK(created==1 && joined==1 && launches==1);
@@ -173,6 +202,6 @@ int main(int argc,char **argv) {
     if(!strcmp(argv[1],"counters"))counters();else if(!strcmp(argv[1],"reset"))active_reset();
     else if(!strcmp(argv[1],"wait")||!strcmp(argv[1],"delay")||!strcmp(argv[1],"send"))cancellable(argv[1]);
     else if(!strcmp(argv[1],"progress"))delay_progress();else if(!strcmp(argv[1],"snapshot"))snapshot_file();else if(!strcmp(argv[1],"invalid"))invalid();
-    else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else return 2;
+    else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else if(!strcmp(argv[1],"home"))return_home();else return 2;
     return 0;
 }

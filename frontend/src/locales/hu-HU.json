@@ -254,5 +254,7 @@
   "payload_detail.loading_release": "Kiadási részletek betöltése...",
   "payload_detail.no_release_notes": "Ehhez a verzióhoz nem érhetők el kiadási jegyzetek.",
   "settings.autoload_return_title": "Visszatérés autoload után",
-  "settings.autoload_return_desc": "Automatikus visszatérés a dashboardra 3 másodperccel az összes payload sikeres betöltése után."
+  "settings.autoload_return_desc": "Automatikus visszatérés a dashboardra 3 másodperccel az összes payload sikeres betöltése után.",
+  "settings.autoload_home_title": "Kezdőképernyő autoload után",
+  "settings.autoload_home_desc": "Ugrás a PS5 kezdőképernyőjére 3 másodperccel az összes payload sikeres betöltése után, a böngésző bezárásával. Csak akkor működik, ha a böngészőt a Payload Manager nyitotta meg."
 }

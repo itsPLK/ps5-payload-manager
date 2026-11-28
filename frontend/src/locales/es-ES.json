@@ -256,5 +256,7 @@
   "payload_detail.loading_release": "Cargando detalles de la versión...",
   "payload_detail.no_release_notes": "No hay notas disponibles para esta versión.",
   "settings.autoload_return_title": "Volver tras la carga automática",
-  "settings.autoload_return_desc": "Volver automáticamente al panel 3 segundos después de cargar todos los payloads correctamente."
+  "settings.autoload_return_desc": "Volver automáticamente al panel 3 segundos después de cargar todos los payloads correctamente.",
+  "settings.autoload_home_title": "Ir al inicio tras la carga automática",
+  "settings.autoload_home_desc": "Ir a la pantalla de inicio de la PS5 3 segundos después de cargar todos los payloads correctamente, cerrando el navegador. Solo se aplica si Payload Manager abrió el navegador."
 }

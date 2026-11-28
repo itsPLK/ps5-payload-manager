@@ -262,5 +262,7 @@
   "payload_detail.loading_release": "جارٍ تحميل تفاصيل الإصدار...",
   "payload_detail.no_release_notes": "لا توجد ملاحظات إصدار متاحة لهذا الإصدار.",
   "settings.autoload_return_title": "العودة بعد التحميل التلقائي",
-  "settings.autoload_return_desc": "العودة تلقائيًا إلى لوحة التحكم بعد 3 ثوانٍ من تحميل جميع الحمولات بنجاح."
+  "settings.autoload_return_desc": "العودة تلقائيًا إلى لوحة التحكم بعد 3 ثوانٍ من تحميل جميع الحمولات بنجاح.",
+  "settings.autoload_home_title": "الشاشة الرئيسية بعد التحميل التلقائي",
+  "settings.autoload_home_desc": "الانتقال إلى الشاشة الرئيسية لجهاز PS5 بعد 3 ثوانٍ من تحميل جميع الحمولات بنجاح، مع إغلاق المتصفح. يعمل فقط عندما يكون Payload Manager هو من فتح المتصفح."
 }

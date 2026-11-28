@@ -70,6 +70,9 @@ int slot_local_key(const char *name, char *out, size_t size) {
 }
 int ps5_launch_elf(const char *path) { (void)path; abort(); }
 int ps5_launch_elf_cancellable(const char *path, PayloadLaunchCancelled cancelled, void *context) { (void)path; (void)cancelled; (void)context; abort(); }
+/* Return-home is off in these fixtures; the autoload suite covers it. */
+int ps5_browser_running(void) { abort(); }
+int ps5_return_to_home(void) { abort(); }
 int payload_mgr_delete_payload(const char *key) { (void)key; test_mutation_calls++; return 0; }
 int payload_mgr_import_to_storage_mode(const char *filename, const char *path,
     const char *mode, const char *origin, const char *detail,

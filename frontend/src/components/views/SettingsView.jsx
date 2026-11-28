@@ -48,6 +48,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
   const killDiscPlayer = config.KILL_DISC_PLAYER_ON_STARTUP !== false
   const autoInstall = config.AUTO_INSTALL_APP !== false
   const autoloadReturn = config.AUTOLOAD_RETURN_TO_DASHBOARD === true
+  const autoloadReturnHome = config.AUTOLOAD_RETURN_HOME === true
   const autoloadDelay = config.AUTOLOAD_DELAY ?? 5
   const multiSources = config.MULTI_SOURCES_ENABLED === true
   const [followBrowserLanguage, setFollowBrowserLanguage] = useState(isFollowingBrowserLanguage)
@@ -243,6 +244,28 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
               <div className={cn(
                 "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
                 autoloadReturn ? "translate-x-7 md:translate-x-10" : "translate-x-0"
+              )} />
+            </button>
+          </SettingRow>
+
+          <SettingRow
+            title={t("settings.autoload_home_title", "Go Home After Autoload")}
+            description={t("settings.autoload_home_desc", "Go to the PS5 home screen 3 seconds after all payloads load successfully, closing the browser. Only applies when Payload Manager opened the browser itself.")}
+          >
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoloadReturnHome}
+              aria-label={t("settings.autoload_home_title", "Go Home After Autoload")}
+              onClick={() => onSaveConfig({ AUTOLOAD_RETURN_HOME: !autoloadReturnHome })}
+              className={cn(
+                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
+                autoloadReturnHome ? "bg-ps-blue" : "bg-white/10"
+              )}
+            >
+              <div className={cn(
+                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
+                autoloadReturnHome ? "translate-x-7 md:translate-x-10" : "translate-x-0"
               )} />
             </button>
           </SettingRow>

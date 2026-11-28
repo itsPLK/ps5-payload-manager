@@ -252,5 +252,7 @@
   "payload_detail.loading_release": "正在加载发布详情...",
   "payload_detail.no_release_notes": "此版本没有可用的发布说明。",
   "settings.autoload_return_title": "自动加载后返回",
-  "settings.autoload_return_desc": "所有载荷成功加载后，等待 3 秒自动返回主页。"
+  "settings.autoload_return_desc": "所有载荷成功加载后，等待 3 秒自动返回主页。",
+  "settings.autoload_home_title": "自动加载后回到主屏幕",
+  "settings.autoload_home_desc": "所有载荷成功加载 3 秒后返回 PS5 主屏幕并关闭浏览器。仅在浏览器由 Payload Manager 自动打开时生效。"
 }
