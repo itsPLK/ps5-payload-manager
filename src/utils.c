@@ -25,6 +25,11 @@ int pldmgr_get_local_ip(char *ip_buf, size_t buf_size) {
         if (family == AF_INET) {
             /* Skip loopback */
             if (strncmp(ifa->ifa_name, "lo", 2) == 0) continue;
+            /* An interface still being configured (e.g. right after waking
+             * from Rest Mode) reports 0.0.0.0. That is not a usable address;
+             * treating it as one caused an extra server restart and an
+             * "IP: 0.0.0.0" notification. Loopback serving is unaffected. */
+            if (((struct sockaddr_in *)ifa->ifa_addr)->sin_addr.s_addr == htonl(INADDR_ANY)) continue;
 
             s = getnameinfo(ifa->ifa_addr, sizeof(struct sockaddr_in),
                            ip_buf, buf_size, NULL, 0, NI_NUMERICHOST);
