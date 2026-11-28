@@ -8,4 +8,7 @@ export const extractCategories = () => {
   t('category.Loaders', 'Loaders');
   t('category.System & Jailbreak', 'System & Jailbreak');
   t('category.Networking & Servers', 'Networking & Servers');
+  t('category.Games', 'Games');
+  t('category.Files & Saves', 'Files & Saves');
+  t('category.Monitoring & Debugging', 'Monitoring & Debugging');
 };

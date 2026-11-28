@@ -1,3 +1,8 @@
+## Unreleased
+
+### 🚀 Features & UX Improvements
+* **New Payload Categories**: Added translations for the **Games**, **Files & Saves** and **Monitoring & Debugging** categories used by the official repository.
+
 ## v0.6.4
 
 ### 🚀 Features & UX Improvements
