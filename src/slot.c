@@ -657,6 +657,21 @@ static int slot_write_meta_unlocked(const char *slot_dir, const SlotMeta *meta) 
     return 0;
 }
 
+/* Listings run often (every dashboard refresh), so each unreadable slot is
+ * logged once per run. Callers hold the storage lock, serializing access. */
+static void warn_unreadable_slot(const char *slot_dir, int err) {
+    static char warned[16][128];
+    static size_t next;
+    const char *leaf = strrchr(slot_dir, '/');
+    leaf = leaf ? leaf + 1 : slot_dir;
+    for (size_t i = 0; i < sizeof(warned) / sizeof(*warned); i++)
+        if (!strcmp(warned[i], leaf)) return;
+    snprintf(warned[next], sizeof(warned[next]), "%s", leaf);
+    next = (next + 1) % (sizeof(warned) / sizeof(*warned));
+    pldmgr_log("[PLDMGR] Skipping unreadable slot %s (%s). Other payloads are unaffected.\n",
+               slot_dir, strerror(err));
+}
+
 static int scan_slot_subdir(const char *parent_dir, SlotMeta **out_slots, size_t *out_count, size_t *capacity) {
     DIR *d = opendir(parent_dir);
     if (!d) return errno == ENOENT ? 0 : -1;
@@ -671,8 +686,17 @@ static int scan_slot_subdir(const char *parent_dir, SlotMeta **out_slots, size_t
         struct stat st;
         if (stat(sub_path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
 
+        /* A damaged slot (e.g. EIO from a bad SSD block) must not hide every
+         * other payload or block installs: skip it rather than fail the scan.
+         * Memory exhaustion is not specific to this slot, so it still aborts
+         * rather than returning a silently incomplete listing. */
         SlotMeta meta;
-        if (slot_read_meta(sub_path, &meta) != 0) { closedir(d); return -1; }
+        if (slot_read_meta(sub_path, &meta) != 0) {
+            int err = errno;
+            if (err == ENOMEM) { closedir(d); return -1; }
+            warn_unreadable_slot(sub_path, err);
+            continue;
+        }
         if (meta.payload_path[0] != '\0') {
             SlotMeta *tmp = collection_reserve(*out_slots, capacity, *out_count + 1, sizeof(SlotMeta));
             if (!tmp) { closedir(d); return -1; }

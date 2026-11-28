@@ -52,7 +52,10 @@ int storage_test_close(int fd) { int rc=close(fd); return fault("close") ? -1 : 
 int storage_test_mkdir(const char *p,mode_t mode) { return fault("mkdir") ? -1 : mkdir(p,mode); }
 char *storage_test_mkdtemp(char *p) { return fault("mkdtemp") ? NULL : mkdtemp(p); }
 int storage_test_mkstemp(char *p) { return fault("mkstemp") ? -1 : mkstemp(p); }
+static char unreadable_path[700];
 FILE *storage_test_fopen(const char *p,const char *m) {
+    /* Models a slot on a damaged block: the read fails with EIO, not ENOENT. */
+    if (unreadable_path[0] && !strcmp(p,unreadable_path)) { errno=EIO; return NULL; }
     FILE *f=fault("open") ? NULL : fopen(p,m);
     if(crash_phase==4 && strlen(p)>7 && !strcmp(p+strlen(p)-7,"/target") && m[0]=='w')journal_file=f;
     return f;
@@ -243,6 +246,25 @@ int main(int argc, char **argv) {
     CHECK(slot_storage_recover()!=0);CHECK(!access(unrelated,F_OK));
     write_bytes(input,"new bytes");CHECK(upload("replace",key)!=0);
     CHECK(!unlink(unrelated));CHECK(!rmdir(abandoned));CHECK(!slot_storage_recover());verify("local/safe","old bytes");
+    /* One unreadable slot must not hide every other payload or block installs
+     * (issues #151, #168): listing, filename lookup and repo install skip it. */
+    {
+        char broken_dir[640],broken_elf[700],*list=malloc(1<<20);SlotMeta *slots=NULL;size_t count=0;
+        CHECK(list);
+        snprintf(broken_dir,sizeof(broken_dir),"%s/repo/broken@00000000",PAYLOADS_STORAGE_DIR);CHECK(!mkdir(broken_dir,0700));
+        snprintf(broken_elf,sizeof(broken_elf),"%s/broken.elf",broken_dir);write_bytes(broken_elf,"broken bytes");
+        snprintf(unreadable_path,sizeof(unreadable_path),"%s/meta.json",broken_dir);write_bytes(unreadable_path,"{}");
+        CHECK(!slot_list_all(&slots,&count));CHECK(count>0);
+        int saw_safe=0;
+        for(size_t i=0;i<count;i++){CHECK(!strstr(slots[i].slot_key,"broken"));saw_safe|=!strcmp(slots[i].slot_key,"local/safe");}
+        CHECK(saw_safe);slot_free_all(slots);
+        size_t len=payload_mgr_list_json(list,1<<20);
+        CHECK(len>0);CHECK(strstr(list,"\"local/safe\""));CHECK(!strstr(list,"broken@00000000"));
+        char resolved[640];CHECK(!slot_resolve("safe.elf",resolved,sizeof(resolved)));
+        CHECK(!sources_repo_install(NULL,"fixture",NULL,NULL,json,sizeof(json)));CHECK(strstr(json,"\"ok\":true"));
+        unreadable_path[0]=0;free(list);
+        CHECK(!unlink(broken_elf));snprintf(unrelated,sizeof(unrelated),"%s/meta.json",broken_dir);CHECK(!unlink(unrelated));CHECK(!rmdir(broken_dir));
+    }
     printf("Storage tests: %d checks, %d rejected I/O operations; concurrent keys and interrupted commits passed\n",checks,failures);
     return 0;
 #endif
