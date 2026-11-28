@@ -27,6 +27,7 @@
 #include "app_installer.h"
 #include "process_mgr.h"
 #include "log_server.h"
+#include "http_probe.h"
 
 #define DEFAULT_PORT MENU_PORT
 
@@ -165,6 +166,7 @@ int main(int argc, char *argv[]) {
 
     /* Watchdog and main loop */
     int network_check_timer = 0;
+    int probe_failures = 0;
     while (http_keep_running) {
         usleep(100000); /* 100ms sleep */
 
@@ -202,6 +204,7 @@ int main(int argc, char *argv[]) {
         /* Network Watchdog (every 5 seconds) */
         if (++network_check_timer >= 50) {
             network_check_timer = 0;
+            struct MHD_Daemon *before_network_check = daemon;
             char new_ip[64] = "unknown";
             int has_ip = (pldmgr_get_local_ip(new_ip, sizeof(new_ip)) == 0);
 
@@ -245,6 +248,40 @@ int main(int argc, char *argv[]) {
                                "network loss!\n");
                     pldmgr_notify("Payload Manager: Server restart failed");
                 }
+            }
+
+            /* Liveness check (#166): after Rest Mode the listener can be dead
+             * while the IP is unchanged and no SIGCONT arrives, so neither
+             * path above fires. Ask our own server for /version on loopback
+             * and restart it after two consecutive failures. Skipped when
+             * the network checks above just restarted it. */
+            if (daemon == before_network_check) {
+                if (!daemon) {
+                    daemon = start_http_daemon(port);
+                    if (daemon)
+                        pldmgr_log("[PLDMGR] Server started after earlier failure.\n");
+                    probe_failures = 0;
+                } else if (http_probe_local(port, 2000) != 0) {
+                    if (++probe_failures >= 2) {
+                        pldmgr_log("[PLDMGR] Server not responding on loopback. "
+                                   "Restarting server...\n");
+                        stop_http_daemon(daemon);
+                        usleep(300000);
+                        daemon = start_http_daemon(port);
+                        if (daemon) {
+                            pldmgr_log("[PLDMGR] Server restarted after failed health check.\n");
+                            pldmgr_notify("Payload Manager: Service Restored");
+                        } else {
+                            pldmgr_log("[PLDMGR] !!! Failed to restart server after "
+                                       "failed health check!\n");
+                        }
+                        probe_failures = 0;
+                    }
+                } else {
+                    probe_failures = 0;
+                }
+            } else {
+                probe_failures = 0;
             }
         }
     }
