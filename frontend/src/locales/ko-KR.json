@@ -181,6 +181,8 @@
   "settings.sources_title": "페이로드 소스",
   "settings.multi_sources_title": "다중 페이로드 소스",
   "settings.multi_sources_desc": "서드파티 페이로드 저장소를 활성화합니다. 여러 소스의 페이로드는 관리 탭에서 카탈로그별로 그룹화됩니다.",
+  "settings.payload_api_title": "페이로드 API",
+  "settings.payload_api_desc": "다른 페이로드가 스스로 업데이트를 확인하고 설치하며, 설치된 페이로드를 실행할 수 있게 합니다. 로컬 네트워크의 누구나 사용할 수 있습니다.",
   "settings.manage_sources_title": "소스 관리",
   "settings.manage_sources_desc": "페이로드 저장소를 추가, 제거, 순서 변경합니다.",
   "settings.diagnostics_title": "진단",

@@ -181,6 +181,8 @@
   "settings.sources_title": "Payload 来源",
   "settings.multi_sources_title": "多个 Payload 来源",
   "settings.multi_sources_desc": "启用第三方 payload 仓库。管理页会按照来源，对来自不同仓库的 payload 进行分组。",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "允许其他 payload 自行检查并安装更新，以及启动已安装的 payload。本地网络中的任何人都可以使用。",
   "settings.manage_sources_title": "管理来源",
   "settings.manage_sources_desc": "添加、删除或重新排序 payload 仓库。",
   "settings.diagnostics_title": "诊断",

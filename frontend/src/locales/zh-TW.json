@@ -181,6 +181,8 @@
   "settings.sources_title": "Payload 來源",
   "settings.multi_sources_title": "多個 Payload 來源",
   "settings.multi_sources_desc": "啟用第三方 Payload 儲存庫。來自多個來源的 Payload 將在「取得」分頁中依目錄分組。",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "允許其他 payload 自行檢查並安裝更新，以及啟動已安裝的 payload。區域網路中的任何人都可以使用。",
   "settings.manage_sources_title": "管理來源",
   "settings.manage_sources_desc": "新增、移除或重新排序您的 Payload 儲存庫。",
   "settings.diagnostics_title": "診斷",

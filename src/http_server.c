@@ -28,6 +28,7 @@
 #include "ps5_launcher.h"
 #include "slot.h"
 #include "json_helpers.h"
+#include "payload_api.h"
 
 #include "assets_index_html.h"
 #include "assets_cache_appcache.h"
@@ -58,9 +59,24 @@ static enum MHD_Result add_response_header(struct MHD_Response *resp,
     return resp ? MHD_add_response_header(resp, name, value) : MHD_NO;
 }
 
+/* Payload API endpoints under PAYLOAD_API_PREFIX. Reads are GET, actions POST. */
+static const struct { const char *name; int post; } api_routes[] = {
+    {"info", 0}, {"status", 0}, {"update", 1}, {"launch", 1},
+};
+enum { API_INFO, API_STATUS, API_UPDATE, API_LAUNCH, API_UNKNOWN = -1, NOT_API = -2 };
+static int api_route(const char *url) {
+    size_t n = strlen(PAYLOAD_API_PREFIX);
+    if (strncmp(url, PAYLOAD_API_PREFIX, n)) return NOT_API;
+    for (size_t i = 0; i < sizeof(api_routes) / sizeof(api_routes[0]); i++)
+        if (!strcmp(url + n, api_routes[i].name)) return (int)i;
+    return API_UNKNOWN;
+}
+
 /* Explicit actions use POST. Automatic cache refresh on a read remains a read;
  * repository_refresh is the explicit forced-refresh action. */
 static int is_mutation_route(const char *url) {
+    int api = api_route(url);
+    if (api != NOT_API) return api >= 0 && api_routes[api].post;
     const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SHUTDOWN,
         ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_REPO_REFRESH,
         ROUTE_REPO_INSTALL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
@@ -149,6 +165,49 @@ static enum MHD_Result send_serialization_error(struct MHD_Connection *conn, cha
     free(buffer);
     return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR,
                               "JSON serialization failed or exceeds the size limit");
+}
+
+/* Takes ownership of body. */
+static enum MHD_Result send_api_body(struct MHD_Connection *conn, unsigned int status,
+                                     char *body, const char *allow) {
+    if (!body[0]) return send_serialization_error(conn, body);
+    struct MHD_Response *resp = create_buffer_response(strlen(body), body, MHD_RESPMEM_MUST_FREE);
+    add_response_header(resp, "Content-Type", "application/json");
+    add_response_header(resp, "Cache-Control", "no-store");
+    if (allow) add_response_header(resp, "Allow", allow);
+    return send_response(conn, status, resp);
+}
+
+static enum MHD_Result send_api_error(struct MHD_Connection *conn, const char *code,
+                                      const char *message, const char *allow) {
+    char *body = malloc(1024);
+    if (!body) return send_out_of_memory(conn);
+    int status = payload_api_error(code, message, body, 1024);
+    return send_api_body(conn, (unsigned int)status, body, allow);
+}
+
+static enum MHD_Result handle_payload_api(struct MHD_Connection *conn, int route) {
+    char *body = malloc(PAYLOAD_API_RESPONSE_SIZE);
+    if (!body) return send_out_of_memory(conn);
+    body[0] = '\0';
+    const char *id = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "id");
+    const char *slot = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "slot");
+    const char *refresh = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "refresh");
+    PldmgrConfig cfg;
+    config_read(&cfg);
+    int status;
+    if (route == API_INFO)
+        status = payload_api_info(cfg.payload_api_enabled, body, PAYLOAD_API_RESPONSE_SIZE);
+    else if (!cfg.payload_api_enabled)
+        status = payload_api_error("api_disabled", "The payload API is turned off in Payload Manager's settings",
+                                   body, PAYLOAD_API_RESPONSE_SIZE);
+    else if (route == API_STATUS)
+        status = payload_api_status(id, refresh, body, PAYLOAD_API_RESPONSE_SIZE);
+    else if (route == API_UPDATE)
+        status = payload_api_update(id, slot, body, PAYLOAD_API_RESPONSE_SIZE);
+    else
+        status = payload_api_launch(id, slot, body, PAYLOAD_API_RESPONSE_SIZE);
+    return send_api_body(conn, (unsigned int)status, body, NULL);
 }
 
 /* Success is separate from response creation: a failed OOM response must not
@@ -427,6 +486,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
     (void)version;
 
     int mutation = is_mutation_route(url);
+    int api = api_route(url);
     if (!strcmp(method, "OPTIONS")) {
         const char *origin = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Origin");
         const char *host = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host");
@@ -441,18 +501,29 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         add_response_header(resp, "Access-Control-Allow-Headers", "Content-Type, X-PLDMGR-Request");
         return send_response(conn, MHD_HTTP_OK, resp);
     }
+    /* The payload API answers in its own JSON envelope (PAYLOAD_API.md). */
+    if (api == API_UNKNOWN)
+        return send_api_error(conn, "not_found", "Unknown endpoint; check /api/v1/info", NULL);
     if (strcmp(method, mutation ? "POST" : "GET")) {
+        if (api >= 0)
+            return send_api_error(conn, "method_not_allowed", mutation ? "Use POST" : "Use GET",
+                                  mutation ? "POST, OPTIONS" : "GET, OPTIONS");
         struct MHD_Response *resp = create_buffer_response(0, NULL, MHD_RESPMEM_PERSISTENT);
         add_response_header(resp, "Allow", mutation ? "POST, OPTIONS" : "GET, OPTIONS");
         return send_response(conn, MHD_HTTP_METHOD_NOT_ALLOWED, resp);
     }
     /* Reject before allocating request state, opening an upload, activating
      * browser/autoload state, consuming a body, or calling any backend action. */
-    if (mutation && !mutation_authorized(conn))
+    if (mutation && !mutation_authorized(conn)) {
+        if (api >= 0)
+            return send_api_error(conn, "forbidden",
+                                  "Send X-PLDMGR-Request: 1 from your payload's own code; requests from other sites are rejected", NULL);
         return send_request_error(conn, MHD_HTTP_FORBIDDEN, "Mutation origin or request marker rejected");
+    }
 
-    /* Set flag that we received a request (meaning browser is open) */
-    if (mutation_authorized(conn)) log_server_set_active();
+    /* Set flag that we received a request (meaning browser is open).
+     * Payload API callers are programs, not the browser UI. */
+    if (api == NOT_API && mutation_authorized(conn)) log_server_set_active();
 
     /* The completion callback owns request state on success, error, disconnect,
      * and daemon stop. Keep it alive until MHD finishes the request. */
@@ -583,6 +654,9 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
     struct MHD_Response *resp = NULL;
     int http_status = MHD_HTTP_OK;
+
+    if (api >= 0)
+        return handle_payload_api(conn, api);
 
     /* ── USB routes ────────────────────────────────────────── */
     if (strcmp(url, ROUTE_USB_MOVE_CHECK) == 0) {
@@ -1047,7 +1121,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                  "REPOSITORY_UPDATE\":%ld,"
                  "\"AUTO_BROWSER_OPEN\":%s,\"AUTOLOAD_DELAY\":%d,\"KILL_DISC_PLAYER_ON_STARTUP\":%s,"
                  "\"SCAN_USB_PAYLOADS\":%s,\"AUTO_INSTALL_APP\":%s,"
-                 "\"AUTOLOAD_RETURN_TO_DASHBOARD\":%s,\"AUTOLOAD_RETURN_HOME\":%s,\"SHOW_DASHBOARD_ICONS\":%s,\"MULTI_SOURCES_ENABLED\":%s,\"FAVORITES\":\"%s\",\"FAVORITES_INITIALIZED\":%s}",
+                 "\"AUTOLOAD_RETURN_TO_DASHBOARD\":%s,\"AUTOLOAD_RETURN_HOME\":%s,\"SHOW_DASHBOARD_ICONS\":%s,\"MULTI_SOURCES_ENABLED\":%s,\"PAYLOAD_API_ENABLED\":%s,\"FAVORITES\":\"%s\",\"FAVORITES_INITIALIZED\":%s}",
                  cfg.autoload_enabled ? "true" : "false", list_escaped, cfg.last_repository_update,
                  cfg.auto_browser_open ? "true" : "false", cfg.autoload_delay,
                  cfg.kill_disc_player ? "true" : "false",
@@ -1057,6 +1131,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                  cfg.autoload_return_home ? "true" : "false",
                  cfg.show_dashboard_icons ? "true" : "false",
                  cfg.multi_sources_enabled ? "true" : "false",
+                 cfg.payload_api_enabled ? "true" : "false",
                  fav_escaped, fav_exists ? "true" : "false");
         if (!resp_buf[0]) return send_serialization_error(conn, resp_buf);
         resp = create_buffer_response(strlen(resp_buf),

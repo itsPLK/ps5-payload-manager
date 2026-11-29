@@ -181,6 +181,8 @@
   "settings.sources_title": "Payload források",
   "settings.multi_sources_title": "Több payload forrás",
   "settings.multi_sources_desc": "Harmadik féltől származó payload repositoryk engedélyezése. A payloadok katalógus szerint csoportosítva jelennek meg.",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "Lehetővé teszi, hogy más payloadok maguk keressék meg és telepítsék a frissítéseiket, és elindítsák a telepített payloadokat. A helyi hálózaton bárki használhatja.",
   "settings.manage_sources_title": "Források kezelése",
   "settings.manage_sources_desc": "Payload források hozzáadása, eltávolítása vagy átrendezése.",
   "settings.diagnostics_title": "Diagnosztika",

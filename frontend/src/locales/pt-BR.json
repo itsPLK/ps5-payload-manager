@@ -181,6 +181,8 @@
   "settings.sources_title": "Fontes de Cargas Uteis",
   "settings.multi_sources_title": "Múltiplas fontes de Cargas Uteis",
   "settings.multi_sources_desc": "Ativar fontes de terceiros. Payloads de diferentes fontes são agrupados por catálogo na aba “Gerenciar”.",
+  "settings.payload_api_title": "API de payloads",
+  "settings.payload_api_desc": "Permite que outros payloads verifiquem e instalem as próprias atualizações e iniciem payloads instalados. Qualquer pessoa na sua rede local pode usá-la.",
   "settings.manage_sources_title": "Gerenciar fontes",
   "settings.manage_sources_desc": "Adicionar, remover ou reordenar sua lista de Payloads.",
   "settings.diagnostics_title": "Diagnósticos",

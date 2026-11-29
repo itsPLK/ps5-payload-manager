@@ -216,7 +216,8 @@ def security_tests(port, storage, legacy=False):
               "/repository_cache_clear", "/repository_install?id=test", "/sources_add?url=http://example.invalid",
               "/sources_remove?index=1", "/usb_move_perform?path=/mnt/usb0/test.elf",
               "/manage:delete?slot=local/test", "/loadpayload:missing.elf",
-              "/set_config", "/sources_set", "/manage:upload?filename=policy.elf", "/shutdown"]
+              "/set_config", "/sources_set", "/manage:upload?filename=policy.elf",
+              "/api/v1/update?id=test", "/api/v1/launch?slot=local%2Ftest", "/shutdown"]
     for route in routes:
         for method, headers, expected in [
             ("GET", {}, 405), ("GET", {"Origin": own}, 405),
@@ -296,6 +297,108 @@ def security_tests(port, storage, legacy=False):
     assert state()["running"] == 1
     print(f"HTTP mutation policy: {checks} transport/state checks passed")
 
+def payload_api_tests(port):
+    """Routing, method/origin policy and the JSON envelope of /api/v1/."""
+    host = f"127.0.0.1:{port}"
+    checks = 0
+
+    def request(method, route, headers=None, body=None):
+        nonlocal checks
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request(method, route, body, headers or {})
+            response = conn.getresponse()
+            data = response.read()
+            checks += 1
+            assert response.getheader("Content-Type") == "application/json", (route, response.getheaders())
+            return response.status, dict(response.getheaders()), json.loads(data)
+        finally:
+            conn.close()
+
+    def state():
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request("GET", "/__test_state")
+            return json.loads(conn.getresponse().read())
+        finally:
+            conn.close()
+
+    status, headers, body = request("GET", "/api/v1/info")
+    assert status == 200 and body == {"ok": True, "version": "test", "api": 1, "enabled": True}, body
+    assert headers.get("Cache-Control") == "no-store"
+    # Reads need no marker; query values arrive decoded.
+    status, _, body = request("GET", "/api/v1/status?id=ps5-disk-space-analyzer&refresh=1")
+    assert status == 200 and body["endpoint"] == "status" and body["first"] == "ps5-disk-space-analyzer" and body["second"] == "1"
+    status, _, body = request("GET", "/api/v1/status")
+    assert status == 200 and body["first"] == "(null)"
+    # Unknown endpoints are 404 with the API envelope, whatever the method.
+    for method in ["GET", "POST", "PUT"]:
+        for route in ["/api/v1/", "/api/v1/nope", "/api/v1/info/extra", "/api/v1/INFO"]:
+            status, _, body = request(method, route, {"X-PLDMGR-Request": "1"})
+            assert status == 404 and body["ok"] is False and body["error"] == "not_found", (method, route, body)
+    # Wrong methods are 405 with the API envelope and an Allow header.
+    for method, route, allow in [("POST", "/api/v1/info", "GET, OPTIONS"), ("POST", "/api/v1/status?id=x", "GET, OPTIONS"),
+                                 ("GET", "/api/v1/update?id=x", "POST, OPTIONS"), ("GET", "/api/v1/launch?id=x", "POST, OPTIONS"),
+                                 ("PUT", "/api/v1/update?id=x", "POST, OPTIONS"), ("DELETE", "/api/v1/info", "GET, OPTIONS")]:
+        before = state()
+        status, headers, body = request(method, route, {"X-PLDMGR-Request": "1"})
+        assert status == 405 and body["error"] == "method_not_allowed" and headers.get("Allow") == allow, (method, route, body)
+        assert state() == before
+    # Actions need the marker (or our own origin); rejections use the envelope.
+    for headers in [{}, {"X-PLDMGR-Request": "0"}, {"Origin": "http://evil.invalid", "X-PLDMGR-Request": "1"},
+                    {"Referer": "http://evil.invalid/", "X-PLDMGR-Request": "1"},
+                    {"X-PLDMGR-Request": "1", "Sec-Fetch-Site": "cross-site"}]:
+        for route in ["/api/v1/update?id=x", "/api/v1/launch?id=x"]:
+            before = state()
+            status, _, body = request("POST", route, headers)
+            assert status == 403 and body["error"] == "forbidden", (route, headers, body)
+            assert state() == before
+    # Authorized actions reach the backend but never mark the browser UI active.
+    for route, endpoint, first, second in [("/api/v1/update?id=a", "update", "a", "(null)"),
+                                           ("/api/v1/launch?slot=repo%2Fa%40123", "launch", "(null)", "repo/a@123")]:
+        before = state()
+        status, _, body = request("POST", route, {"X-PLDMGR-Request": "1"}, "")
+        assert status == 200 and (body["endpoint"], body["first"], body["second"]) == (endpoint, first, second), body
+        after = state()
+        assert after["mutations"] == before["mutations"] + 1 and after["active"] == before["active"], (before, after)
+    status, _, body = request("POST", "/api/v1/update?id=a", {"Origin": "http://" + host})
+    assert status == 200, body
+    # Reads with the marker don't mark the browser UI active either.
+    before = state()
+    request("GET", "/api/v1/info", {"X-PLDMGR-Request": "1"})
+    assert state()["active"] == before["active"]
+    print(f"HTTP payload API: {checks} routing, policy and envelope checks passed")
+
+
+def payload_api_disabled_tests(binary):
+    server = subprocess.Popen([str(binary), "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              env={**os.environ, "PLDMGR_TEST_API_DISABLED": "1"})
+    try:
+        port = int(server.stdout.readline().split()[1])
+        def request(method, route, headers=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                conn.request(method, route, "" if method == "POST" else None, headers or {})
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
+        # info keeps working so payloads can explain why other calls fail.
+        assert request("GET", "/api/v1/info") == (200, {"ok": True, "version": "test", "api": 1, "enabled": False})
+        for method, route in [("GET", "/api/v1/status?id=a"), ("POST", "/api/v1/update?id=a"), ("POST", "/api/v1/launch?id=a")]:
+            status, body = request(method, route, {"X-PLDMGR-Request": "1"})
+            assert status == 403 and body["error"] == "api_disabled", (route, body)
+        # Policy still comes first: a forbidden action is forbidden, not disabled.
+        assert request("POST", "/api/v1/update?id=a")[1]["error"] == "forbidden"
+        server.stdin.write("\n"); server.stdin.flush()
+        server.communicate(timeout=10)
+        assert server.returncode == 0
+        print("HTTP payload API: disabled API answers info and refuses the rest")
+    finally:
+        if server.poll() is None:
+            server.kill(); server.communicate()
+
+
 def network_tests(binary, storage, security_only=False, legacy_security=False):
     server = subprocess.Popen([str(binary), "--serve"], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, text=True)
@@ -305,6 +408,8 @@ def network_tests(binary, storage, security_only=False, legacy_security=False):
             raise RuntimeError(f"Test HTTP server did not start: {line}")
         port = int(line.split()[1])
         security_tests(port, storage, legacy_security)
+        if not legacy_security:
+            payload_api_tests(port)
         if security_only:
             server.stdin.write("\n"); server.stdin.flush()
             output, _ = server.communicate(timeout=10); print(output.strip())
@@ -591,7 +696,7 @@ def main():
             extra_sources += ["src/autoload.c"]
             (storage / "pldmgr_config.txt").write_text("AUTOLOAD_ENABLED=1\nAUTO_BROWSER_OPEN=1\nAUTOLOAD_DELAY=5\n")
             (storage / "autoload.txt").write_text("local/running\n")
-        run(common + cflags + extra_sources + [str(object_file), "src/utils.c", "src/json_helpers.c", "tests/http_backend_stubs.c",
+        run(common + cflags + extra_sources + [str(object_file), "src/utils.c", "src/json_helpers.c", "tests/http_backend_stubs.c", "src/payload_api_errors.c",
                                "tests/http_responses_test.c", "-o", str(binary)] + flags)
         selected = ["--ownership-only"] if args.ownership_only else (["--oom-only"] if args.oom_only else [])
         if args.autoload_only:
@@ -606,6 +711,8 @@ def main():
             run([str(binary)] + selected)
         if not selected:
             network_tests(binary, storage, args.security_only, args.legacy_security)
+            if not args.legacy_security:
+                payload_api_disabled_tests(binary)
 
 
 if __name__ == "__main__":

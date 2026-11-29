@@ -181,6 +181,8 @@
   "settings.sources_title": "Fuentes de Payloads",
   "settings.multi_sources_title": "Múltiples Fuentes de Payloads",
   "settings.multi_sources_desc": "Habilite los repositorios de Payloads de terceros. Los Payloads de múltiples fuentes se agrupan por catálogo en la pestaña Administrar.",
+  "settings.payload_api_title": "API de payloads",
+  "settings.payload_api_desc": "Permite que otros payloads busquen e instalen sus propias actualizaciones y que inicien payloads instalados. Cualquier persona en tu red local puede usarla.",
   "settings.manage_sources_title": "Administrar Fuentes",
   "settings.manage_sources_desc": "Agregue, elimine o reordene sus repositorios de Payloads.",
   "settings.diagnostics_title": "Diagnósticos",

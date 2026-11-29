@@ -1,0 +1,450 @@
+{
+ "_comment": "Shared by frontend/tests/updateRulesFixtures.test.mjs (versions.js, payloadStatus.js) and tests/run_update_rules_tests.py (src/update_rules.c). Change both sides together.",
+ "compare": [
+  {
+   "a": "1.0.1",
+   "b": "1.0.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "v1.0.0",
+   "b": "1.0.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "V2",
+   "b": "v1.9.9",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": " v1.2 ",
+   "b": "1.2",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "v 1.2",
+   "b": "1.2",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.02",
+   "b": "1.2",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.10",
+   "b": "1.9",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "0001",
+   "b": "1",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.0.0",
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "12345678901234567890.1",
+   "b": "12345678901234567890.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "1.7",
+   "b": "1.7beta3",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "1.7beta3",
+   "b": "1.7",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "1.7beta3",
+   "b": "1.7beta2",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "1.0RC1",
+   "b": "1.0rc1",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.0-alpha",
+   "b": "1.0-beta",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "1.0a",
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "1.0.1",
+   "b": "1.0a",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "2",
+   "b": "beta",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "abc",
+   "b": "abd",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "ab",
+   "b": "abc",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "1_0_1",
+   "b": "1.0.1",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1/0",
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1..0",
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.0+build",
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": null,
+   "b": null,
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "",
+   "b": null,
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": null,
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "1.0",
+   "b": "",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "v",
+   "b": "1.0",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "v",
+   "b": "beta",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": -1
+  },
+  {
+   "a": "-",
+   "b": "v",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.0",
+   "b": "...",
+   "last_update_a": null,
+   "last_update_b": null,
+   "expected": 1
+  },
+  {
+   "a": "1.0",
+   "b": "v1.0",
+   "last_update_a": "2026-11-29",
+   "last_update_b": "2026-11-28",
+   "expected": 1
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "last_update_a": "2026-01-01",
+   "last_update_b": "2026-02-01",
+   "expected": -1
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "last_update_a": "2026-11-29",
+   "last_update_b": null,
+   "expected": 0
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "last_update_a": "2026-11-29",
+   "last_update_b": "2026-11-29",
+   "expected": 0
+  },
+  {
+   "a": "1.1",
+   "b": "1.0",
+   "last_update_a": "2020-01-01",
+   "last_update_b": "2026-01-01",
+   "expected": 1
+  },
+  {
+   "a": null,
+   "b": null,
+   "last_update_a": "2026-11-29",
+   "last_update_b": "2026-11-28",
+   "expected": 1
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "last_update_a": "2026-11-29T10:00:00Z",
+   "last_update_b": "2026-11-29",
+   "expected": 1
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "last_update_a": "zzz",
+   "last_update_b": "aaa",
+   "expected": 1
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "last_update_a": "2026-11-29",
+   "last_update_b": "not a date",
+   "expected": -1
+  }
+ ],
+ "status": [
+  {
+   "catalog": {
+    "version": "v1.0.1",
+    "last_update": "2026-11-29",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expected": "update"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": "installed"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expected": "update"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+   },
+   "expected": "installed"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": null
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expected": "installed"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.0.1",
+    "last_update": null,
+    "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expected": "older"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-29",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": "update"
+  },
+  {
+   "catalog": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-01",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.0.0",
+    "last_update": "2026-11-29",
+    "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expected": "older"
+  },
+  {
+   "catalog": {
+    "version": "1.0",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": null,
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": "update"
+  },
+  {
+   "catalog": {
+    "version": null,
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "1.0",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": "older"
+  },
+  {
+   "catalog": {
+    "version": "v2.0beta1",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v1.9",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": "update"
+  },
+  {
+   "catalog": {
+    "version": "v2.0beta1",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "installed": {
+    "version": "v2.0",
+    "last_update": null,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": "older"
+  }
+ ]
+}

@@ -181,6 +181,8 @@
   "settings.sources_title": "แหล่งข้อมูล Payload",
   "settings.multi_sources_title": "หลายแหล่งข้อมูล Payload",
   "settings.multi_sources_desc": "เปิดใช้งาน repository payload ของบุคคลที่สาม payloads จากหลายแหล่งข้อมูลจะถูกจัดกลุ่มตามแคตตาล็อกในแท็บจัดการ",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "ให้เพย์โหลดอื่นตรวจสอบและติดตั้งอัปเดตของตัวเอง รวมถึงเปิดเพย์โหลดที่ติดตั้งไว้ได้ ทุกคนในเครือข่ายภายในของคุณสามารถใช้งานได้",
   "settings.manage_sources_title": "จัดการแหล่งข้อมูล",
   "settings.manage_sources_desc": "เพิ่ม ลบ หรือจัดลำดับ repository payload ของคุณใหม่",
   "settings.diagnostics_title": "การวินิจฉัย",

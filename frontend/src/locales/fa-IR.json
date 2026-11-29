@@ -181,6 +181,8 @@
   "settings.sources_title": "منابع پیلودها",
   "settings.multi_sources_title": "منابع پیلود چندگانه",
   "settings.multi_sources_desc": "مخازن پیلود شخص ثالث را فعال کنید. پیلودهای دریافتی از چندین منبع بر اساس کاتالوگ در برگه مدیریت گروه‌بندی می‌شوند.",
+  "settings.payload_api_title": "API پی‌لود",
+  "settings.payload_api_desc": "به پی‌لودهای دیگر اجازه می‌دهد به‌روزرسانی‌های خود را بررسی و نصب کنند و پی‌لودهای نصب‌شده را اجرا کنند. هر کسی در شبکه محلی شما می‌تواند از آن استفاده کند.",
   "settings.manage_sources_title": "مدیریت منابع",
   "settings.manage_sources_desc": "اضافه کردن، حذف یا مرتب‌سازی مخازن پیلودهای شما.",
   "settings.diagnostics_title": "عیب‌یابی",

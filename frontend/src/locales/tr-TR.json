@@ -181,6 +181,8 @@
   "settings.sources_title": "Payload Kaynakları",
   "settings.multi_sources_title": "Çoklu Payload Kaynakları",
   "settings.multi_sources_desc": "Üçüncü taraf yük depolarını etkinleştirin. Birden fazla kaynaktan gelen yükler, Yönet sekmesinde kataloğa göre gruplandırılır.",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "Diğer payload'ların kendi güncellemelerini denetleyip yüklemesine ve yüklü payload'ları başlatmasına olanak tanır. Yerel ağınızdaki herkes kullanabilir.",
   "settings.manage_sources_title": "Kaynakları Yönet",
   "settings.manage_sources_desc": "Veri paketi depolarınızı ekleyin, kaldırın veya yeniden sıralayın.",
   "settings.diagnostics_title": "Teşhis",

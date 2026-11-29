@@ -25,7 +25,7 @@ SRCS := src/main.c src/http_server.c src/config.c src/log_server.c \
         src/payload_mgr.c src/process_mgr.c \
         src/ps5_launcher.c src/notification.c src/utils.c src/autoload.c \
         src/app_installer.c src/history_mgr.c src/slot.c src/http_probe.c \
-        src/shell_ui.c
+        src/shell_ui.c src/payload_api.c src/payload_api_errors.c src/update_rules.c
 OBJS := $(SRCS:.c=.o)
 ELF  := pldmgr.elf
 
@@ -67,6 +67,8 @@ test-host:
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_process_tests.py
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_log_stream_tests.py
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_config_tests.py
+	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_update_rules_tests.py
+	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_payload_api_tests.py
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_http_tests.py --autoload-only
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_http_tests.py --logs-only
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_http_tests.py --config-only

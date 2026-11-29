@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Terminal, ChevronRight, Globe, Languages } from 'lucide-react'
+import { Terminal, ChevronRight, Globe, Languages, Plug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../../utils/helpers'
 import { LANGUAGE_NAMES } from '../../utils/localeSupport'
@@ -51,6 +51,8 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
   const autoloadReturnHome = config.AUTOLOAD_RETURN_HOME === true
   const autoloadDelay = config.AUTOLOAD_DELAY ?? 5
   const multiSources = config.MULTI_SOURCES_ENABLED === true
+  // On unless the user turned it off (older configs have no value yet).
+  const payloadApi = config.PAYLOAD_API_ENABLED !== false
   const [followBrowserLanguage, setFollowBrowserLanguage] = useState(isFollowingBrowserLanguage)
 
   const [clearingCache, setClearingCache] = useState(false)
@@ -322,6 +324,25 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
               <div className={cn(
                 "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
                 multiSources ? "translate-x-7 md:translate-x-10" : "translate-x-0"
+              )} />
+            </button>
+          </SettingRow>
+
+          <SettingRow
+            title={t("settings.payload_api_title", "Payload API")}
+            description={t("settings.payload_api_desc", "Lets other payloads check for and install their own updates, and start installed payloads. Anyone on your local network can use it.")}
+            icon={Plug}
+          >
+            <button
+              onClick={() => onSaveConfig({ PAYLOAD_API_ENABLED: !payloadApi })}
+              className={cn(
+                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
+                payloadApi ? "bg-ps-blue" : "bg-white/10"
+              )}
+            >
+              <div className={cn(
+                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
+                payloadApi ? "translate-x-7 md:translate-x-10" : "translate-x-0"
               )} />
             </button>
           </SettingRow>

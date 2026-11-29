@@ -181,6 +181,8 @@
   "settings.sources_title": "Źródła Payloadów",
   "settings.multi_sources_title": "Obsługa wielu źródeł",
   "settings.multi_sources_desc": "Umożliwia dodawanie zewnętrznych repozytoriów z payloadami.",
+  "settings.payload_api_title": "API dla payloadów",
+  "settings.payload_api_desc": "Pozwala innym payloadom samodzielnie sprawdzać i instalować swoje aktualizacje oraz uruchamiać zainstalowane payloady. Może z niego korzystać każdy w Twojej sieci lokalnej.",
   "settings.manage_sources_title": "Zarządzaj źródłami",
   "settings.manage_sources_desc": "Dodawaj, usuwaj lub zmieniaj kolejność repozytoriów.",
   "settings.diagnostics_title": "Diagnostyka",

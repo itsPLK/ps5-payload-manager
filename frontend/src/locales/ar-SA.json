@@ -181,6 +181,8 @@
   "settings.sources_title": "مصادر الحمولة",
   "settings.multi_sources_title": "مصادر حمولة متعددة",
   "settings.multi_sources_desc": "تمكين مستودعات حمولة الطرف الثالث.\nيتم تجميع الحمولات من مصادر متعددة حسب الترتيب في علامة التبويب \"إدارة\".",
+  "settings.payload_api_title": "واجهة برمجة الـ Payload",
+  "settings.payload_api_desc": "تتيح للـ payloads الأخرى التحقق من تحديثاتها وتثبيتها بنفسها، وتشغيل الـ payloads المثبتة. يمكن لأي شخص على شبكتك المحلية استخدامها.",
   "settings.manage_sources_title": "إدارة المصادر",
   "settings.manage_sources_desc": "أضف مستودعات الحمولة أو أزلها أو أعد ترتيبها.",
   "settings.diagnostics_title": "التشخيص",

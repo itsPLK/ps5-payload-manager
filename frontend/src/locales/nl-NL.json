@@ -181,6 +181,8 @@
   "settings.sources_title": "Payloadbronnen",
   "settings.multi_sources_title": "Meerdere payloadbronnen",
   "settings.multi_sources_desc": "Schakel payloadrepositories van derden in. Payloads uit meerdere bronnen worden per catalogus gegroepeerd in het beheertabblad.",
+  "settings.payload_api_title": "Payload-API",
+  "settings.payload_api_desc": "Laat andere payloads zelf naar updates zoeken en die installeren, en geïnstalleerde payloads starten. Iedereen op je lokale netwerk kan hem gebruiken.",
   "settings.manage_sources_title": "Bronnen beheren",
   "settings.manage_sources_desc": "Voeg payloadrepositories toe, verwijder ze of wijzig hun volgorde.",
   "settings.diagnostics_title": "Diagnostiek",

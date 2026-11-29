@@ -181,6 +181,8 @@
   "settings.sources_title": "Sorgente payload",
   "settings.multi_sources_title": "Multi sorgente payload",
   "settings.multi_sources_desc": "Abilita i repository di payload di terze parti. I payload provenienti da più fonti vengono raggruppati per catalogo nella scheda Gestisci.",
+  "settings.payload_api_title": "API dei payload",
+  "settings.payload_api_desc": "Consente ad altri payload di cercare e installare i propri aggiornamenti e di avviare i payload installati. Chiunque sulla tua rete locale può usarla.",
   "settings.manage_sources_title": "Gestisci sorgenti",
   "settings.manage_sources_desc": "Aggiungi, rimuovi o riordina i tuoi repository di payload.",
   "settings.diagnostics_title": "Diagnostica",

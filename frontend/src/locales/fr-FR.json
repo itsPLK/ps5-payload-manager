@@ -181,6 +181,8 @@
   "settings.sources_title": "Sources de payloads",
   "settings.multi_sources_title": "Sources de payloads multiples",
   "settings.multi_sources_desc": "Activer les dépôts de payloads tiers. Les payloads provenant de sources multiples sont regroupés par catalogue dans l'onglet Gérer.",
+  "settings.payload_api_title": "API des payloads",
+  "settings.payload_api_desc": "Permet aux autres payloads de rechercher et d'installer leurs propres mises à jour, et de lancer les payloads installés. Toute personne sur votre réseau local peut l'utiliser.",
   "settings.manage_sources_title": "Gérer les sources",
   "settings.manage_sources_desc": "Ajouter, supprimer ou réorganisez vos dépôts de payloads.",
   "settings.diagnostics_title": "Diagnostics",

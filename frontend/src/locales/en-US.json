@@ -181,6 +181,8 @@
   "settings.sources_title": "Payload Sources",
   "settings.multi_sources_title": "Multiple Payload Sources",
   "settings.multi_sources_desc": "Enable third-party payload repositories. Payloads from multiple sources are grouped by catalog in the Manage tab.",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "Lets other payloads check for and install their own updates, and start installed payloads. Anyone on your local network can use it.",
   "settings.manage_sources_title": "Manage Sources",
   "settings.manage_sources_desc": "Add, remove, or reorder your payload repositories.",
   "settings.diagnostics_title": "Diagnostics",

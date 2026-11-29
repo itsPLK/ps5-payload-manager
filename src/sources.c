@@ -756,10 +756,14 @@ size_t sources_multi_repository_list_json(char *buf, size_t size, int force_refr
     return result;
 }
 
-int sources_repo_install(const char *source_url, const char *id,
-                         const char *mode, const char *replace_slot,
-                         char *out_json, size_t out_size) {
+/* One install or update at a time; the payload API reports "busy" instead of waiting. */
+static pthread_mutex_t install_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int repo_install(const char *source_url, const char *id,
+                        const char *mode, const char *replace_slot,
+                        char *out_json, size_t out_size, int *failure) {
     JsonListBuilder jb = { out_json, out_size, 0, 1, 0 };
+    *failure = SOURCES_INSTALL_FAILED;
     if (!slot_mode_valid(mode)) {
         json_append(&jb, "{\"ok\":false,\"message\":\"Invalid storage mode\"}"); return -1;
     }
@@ -913,6 +917,7 @@ int sources_repo_install(const char *source_url, const char *id,
 
     if (found_idx < 0) {
         if (items) free(items);
+        *failure = SOURCES_INSTALL_NOT_IN_CATALOG;
         json_append(&jb, "{\"ok\":false,\"message\":\"Payload no longer in repository\"}");
         return -1;
     }
@@ -992,6 +997,7 @@ int sources_repo_install(const char *source_url, const char *id,
     }
     if (!installed_bytes_verified) {
         free(entry); remove(part_path);
+        *failure = SOURCES_INSTALL_DOWNLOAD_FAILED;
         json_append(&jb, "{\"ok\":false,\"message\":\"Download or integrity verification failed\"}"); return -1;
     }
 
@@ -1074,4 +1080,85 @@ int sources_repo_install(const char *source_url, const char *id,
     pldmgr_log("[PLDMGR] Repo install success: slot=%s id=%s ver=%s\n", target_slot, id, entry->version);
     free(entry);
     return jb.error ? -1 : 0;
+}
+
+int sources_repo_install(const char *source_url, const char *id,
+                         const char *mode, const char *replace_slot,
+                         char *out_json, size_t out_size) {
+    int failure;
+    pthread_mutex_lock(&install_mutex);
+    int result = repo_install(source_url, id, mode, replace_slot, out_json, out_size, &failure);
+    pthread_mutex_unlock(&install_mutex);
+    return result;
+}
+
+int sources_repo_install_nowait(const char *source_url, const char *id,
+                                const char *mode, const char *replace_slot,
+                                char *out_json, size_t out_size, int *failure) {
+    if (pthread_mutex_trylock(&install_mutex)) {
+        if (out_size) out_json[0] = '\0';
+        *failure = SOURCES_INSTALL_BUSY;
+        return -1;
+    }
+    int result = repo_install(source_url, id, mode, replace_slot, out_json, out_size, failure);
+    pthread_mutex_unlock(&install_mutex);
+    return result;
+}
+
+/* ── Payload API helpers ───────────────────────────────────── */
+
+int sources_find_configured(const char *source_url, char *url, size_t url_size,
+                            char *name, size_t name_size) {
+    if (!source_url || !source_url[0] || !url || !url_size || !name || !name_size) return -1;
+    /* Copies installed from the old official catalog belong to the official source. */
+    const char *wanted = is_legacy_official_repo_url(source_url) ? REPOSITORY_SOURCE_URL : source_url;
+    char wanted_hash[16];
+    if (slot_source_hash(wanted, wanted_hash, sizeof(wanted_hash))) return -1;
+    SourceEntry *sources = calloc(MAX_SOURCES, sizeof(SourceEntry));
+    if (!sources) return -2;
+    int count = 0, result = -1;
+    if (load_sources(sources, &count)) { free(sources); return -2; }
+    for (int i = 0; i < count && result; i++) {
+        char hash[16];
+        if (slot_source_hash(sources[i].url, hash, sizeof(hash)) || strcmp(hash, wanted_hash)) continue;
+        if (strlen(sources[i].url) >= url_size) break;
+        strcpy(url, sources[i].url);
+        snprintf(name, name_size, "%s", sources[i].name);
+        result = 0;
+    }
+    free(sources);
+    return result;
+}
+
+int sources_catalog_lookup(const char *url, const char *id, int refresh, SourcesCatalogLookup *out) {
+    if (!url || !url[0] || !id || !id[0] || !out) return SOURCES_LOOKUP_UNAVAILABLE;
+    memset(out, 0, sizeof(*out));
+    char cache_path[512], ts_path[512];
+    get_cache_paths(url, cache_path, sizeof(cache_path), ts_path, sizeof(ts_path));
+
+    pthread_mutex_lock(&repository_cache_mutex);
+    long checked = 0;
+    FILE *tf = fopen(ts_path, "r");
+    if (tf) { if (fscanf(tf, "%ld", &checked) != 1) checked = 0; fclose(tf); }
+    long now = (long)time(NULL);
+    int force = refresh && (now < checked || now - checked >= SOURCES_FORCED_REFRESH_MIN_SECONDS);
+    /* A failed refresh keeps the previous cache; report it instead of hiding it. */
+    out->stale = ensure_catalog_fresh(url, force) != 0;
+    tf = fopen(ts_path, "r");
+    if (tf) { if (fscanf(tf, "%ld", &checked) != 1) checked = 0; fclose(tf); }
+    out->checked_at = checked;
+
+    char *cached = NULL; size_t size = 0;
+    RepoPayload *items = NULL; size_t count = 0;
+    int result = SOURCES_LOOKUP_UNAVAILABLE;
+    if (!read_file_text(cache_path, &cached, &size) && cached &&
+        !parse_repository_payloads(cached, &items, &count)) {
+        result = SOURCES_LOOKUP_MISSING;
+        for (size_t i = 0; i < count; i++) {
+            if (!strcmp(items[i].id, id)) { out->entry = items[i]; result = SOURCES_LOOKUP_FOUND; break; }
+        }
+    }
+    free(items); free(cached);
+    pthread_mutex_unlock(&repository_cache_mutex);
+    return result;
 }

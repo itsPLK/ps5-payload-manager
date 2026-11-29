@@ -181,6 +181,8 @@
   "settings.sources_title": "ペイロードのソース",
   "settings.multi_sources_title": "多重ペイロードソース",
   "settings.multi_sources_desc": "サードパーティのペイロードリポジトリを有効にします。複数のソースからのペイロードは、管理タブのカタログごとにグループ化されます。",
+  "settings.payload_api_title": "Payload API",
+  "settings.payload_api_desc": "他のペイロードが自身の更新を確認してインストールしたり、インストール済みのペイロードを起動したりできるようにします。ローカルネットワーク上の誰でも利用できます。",
   "settings.manage_sources_title": "ソース管理",
   "settings.manage_sources_desc": "ペイロードリポジトリの追加、削除、順序変更を行います。",
   "settings.diagnostics_title": "診断",
