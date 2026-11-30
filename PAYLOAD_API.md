@@ -1,7 +1,6 @@
 # Payload API
 
-> **Status: not released yet.** API level 1 is implemented but not yet in a
-> release. Details may still change before the first release that ships it.
+> Available since Payload Manager 0.6.5 (API level 1).
 
 Payload Manager offers a small HTTP API so other payloads can check for and
 install their own updates, and start installed payloads, without touching
@@ -104,7 +103,7 @@ Branch on `error`. `message` is English text for logs and may change.
 a payload can tell the user why other calls fail.
 
 ```json
-{ "ok": true, "version": "0.7.0", "api": 1, "enabled": true }
+{ "ok": true, "version": "0.6.5", "api": 1, "enabled": true }
 ```
 
 | Field | Meaning |
