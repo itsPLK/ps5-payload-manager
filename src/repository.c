@@ -20,6 +20,7 @@
 #include "sources.h"
 #include "slot.h"
 #include "json_helpers.h"
+#include "dns_helpers.h"
 #include "pldmgr.h"
 #include "assets_cacert_pem.h"
 
@@ -68,6 +69,14 @@ int download_to_file_limited(const char *url, const char *out_path, size_t limit
         SET_OPTION(CURLOPT_REDIR_PROTOCOLS, strncasecmp(url, "https://", 8) ? (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS) : (long)CURLPROTO_HTTPS);
 #endif
         res = curl_easy_perform(curl);
+        /* The PS5 resolver (sceNetResolver*) caches DNS state in the kernel, and
+         * one failed lookup (e.g. SERVFAIL from a slow upstream) makes every
+         * later lookup fail with "Could not resolve hostname" forever. Flush
+         * the cache on that error (dns_helpers_clear_dns_cache re-applies the
+         * console's configured DNS servers first) so the next request can
+         * resolve the hostname. */
+        if (res == CURLE_COULDNT_RESOLVE_HOST)
+            dns_helpers_clear_dns_cache();
         long status = 0;
         if (res == CURLE_OK && (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK || status != 200))
             res = CURLE_HTTP_RETURNED_ERROR;
