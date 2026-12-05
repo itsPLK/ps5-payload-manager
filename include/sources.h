@@ -67,4 +67,24 @@ enum { SOURCES_LOOKUP_FOUND = 0, SOURCES_LOOKUP_MISSING = 1, SOURCES_LOOKUP_UNAV
  * (when the cache is older than REPOSITORY_REFRESH_INTERVAL_SEC). */
 int sources_catalog_lookup(const char *url, const char *id, int refresh, SourcesCatalogLookup *out);
 
+enum {
+    SOURCE_GIT_NONE = 0,
+    SOURCE_GIT_GITHUB = 1,
+    SOURCE_GIT_GITLAB = 2,
+    SOURCE_GIT_GITEA = 3
+};
+
+/* Parse a direct Git repository URL (GitHub, GitLab, or Gitea/Forgejo).
+ * Returns 0 on match (setting *kind), -1 otherwise. */
+int sources_git_parse_url(const char *url, char *host, size_t host_size,
+                          char *owner, size_t owner_size,
+                          char *repo, size_t repo_size, int *kind);
+
+/* Convert a GitHub, Gitea/Forgejo, or GitLab Releases API JSON response
+ * into a standard Payload Manager catalog JSON document. Caller must free *out_json.
+ * Returns 0 on success with >= 1 .elf/.bin asset, -1 otherwise. */
+int sources_git_release_to_catalog(const char *json, size_t json_size, int kind,
+                                   const char *host, const char *owner, const char *repo,
+                                   char **out_json, size_t *out_size);
+
 #endif
