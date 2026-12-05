@@ -198,6 +198,454 @@ static int merge_source(const char *url, const char *source_name, char *msg_buf,
     return 0;
 }
 
+/* ── Direct Git Releases source adapter (GitHub, Gitea/Forgejo, GitLab) ── */
+
+static int git_valid_segment(const char *s, size_t len) {
+    if (!s || len == 0 || len >= 128) return 0;
+    if ((len == 1 && s[0] == '.') || (len == 2 && s[0] == '.' && s[1] == '.')) return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static int git_valid_host(const char *s, size_t len) {
+    if (!s || len < 3 || len >= 128) return 0;
+    int has_dot = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '.') has_dot = 1;
+        else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                   (c >= '0' && c <= '9') || c == '-' || c == ':'))
+            return 0;
+    }
+    return has_dot;
+}
+
+int sources_git_parse_url(const char *url, char *host, size_t host_size,
+                          char *owner, size_t owner_size,
+                          char *repo, size_t repo_size, int *kind) {
+    if (host && host_size) host[0] = '\0';
+    if (owner && owner_size) owner[0] = '\0';
+    if (repo && repo_size) repo[0] = '\0';
+    if (kind) *kind = SOURCE_GIT_NONE;
+    if (!url || strncasecmp(url, "https://", 8) != 0) return -1;
+
+    const char *hstart = url + 8;
+    const char *hslash = strchr(hstart, '/');
+    if (!hslash) return -1;
+    size_t hlen = (size_t)(hslash - hstart);
+    if (!git_valid_host(hstart, hlen)) return -1;
+
+    /* Never hijack raw file hosts. */
+    if (hlen == 25 && strncasecmp(hstart, "raw.githubusercontent.com", 25) == 0)
+        return -1;
+
+    const char *p = hslash + 1;
+    const char *slash = strchr(p, '/');
+    if (!slash) return -1;
+    size_t olen = (size_t)(slash - p);
+    if (!git_valid_segment(p, olen)) return -1;
+
+    const char *rp = slash + 1;
+    const char *rend = rp;
+    while (*rend && *rend != '/' && *rend != '?' && *rend != '#') rend++;
+    size_t rlen = (size_t)(rend - rp);
+    if (rlen > 4 && strncasecmp(rp + rlen - 4, ".git", 4) == 0) rlen -= 4;
+    if (!git_valid_segment(rp, rlen)) return -1;
+    /* Direct JSON manifest URLs are never treated as Git repos. */
+    if (rlen > 5 && strncasecmp(rp + rlen - 5, ".json", 5) == 0) return -1;
+
+    const char *tail = rend;
+    if (*tail == '?' || *tail == '#') return -1;
+    if (*tail != '\0') {
+        if (strcmp(tail, "/") != 0 &&
+            strcmp(tail, "/releases") != 0 &&
+            strcmp(tail, "/releases/") != 0 &&
+            strcmp(tail, "/releases/latest") != 0 &&
+            strcmp(tail, "/releases/latest/") != 0 &&
+            strcmp(tail, "/-/releases") != 0 &&
+            strcmp(tail, "/-/releases/") != 0) {
+            return -1;
+        }
+    }
+
+    int detected = SOURCE_GIT_GITEA;
+    if ((hlen == 10 && strncasecmp(hstart, "github.com", 10) == 0) ||
+        (hlen == 14 && strncasecmp(hstart, "www.github.com", 14) == 0)) {
+        detected = SOURCE_GIT_GITHUB;
+    } else if ((hlen == 10 && strncasecmp(hstart, "gitlab.com", 10) == 0) ||
+               (hlen == 14 && strncasecmp(hstart, "www.gitlab.com", 14) == 0)) {
+        detected = SOURCE_GIT_GITLAB;
+    }
+
+    if (host && host_size) {
+        if (hlen >= host_size) return -1;
+        memcpy(host, hstart, hlen);
+        host[hlen] = '\0';
+    }
+    if (owner && owner_size) {
+        if (olen >= owner_size) return -1;
+        memcpy(owner, p, olen);
+        owner[olen] = '\0';
+    }
+    if (repo && repo_size) {
+        if (rlen >= repo_size) return -1;
+        memcpy(repo, rp, rlen);
+        repo[rlen] = '\0';
+    }
+    if (kind) *kind = detected;
+    return 0;
+}
+
+static int git_is_payload_filename(const char *name) {
+    size_t len = name ? strlen(name) : 0;
+    if (len < 5) return 0;
+    return strcasecmp(name + len - 4, ".elf") == 0 ||
+           strcasecmp(name + len - 4, ".bin") == 0;
+}
+
+static void git_url_basename(const char *url, char *out, size_t out_size) {
+    out[0] = '\0';
+    if (!url) return;
+    const char *q = strpbrk(url, "?#");
+    size_t ulen = q ? (size_t)(q - url) : strlen(url);
+    const char *last = NULL;
+    for (size_t i = 0; i < ulen; i++) if (url[i] == '/') last = url + i;
+    if (!last || (size_t)(last + 1 - url) >= ulen) return;
+    size_t blen = ulen - (size_t)(last + 1 - url);
+    if (blen >= out_size) blen = out_size - 1;
+    memcpy(out, last + 1, blen);
+    out[blen] = '\0';
+}
+
+static void git_make_slug(const char *src, char *dst, size_t dst_size) {
+    size_t pos = 0;
+    int last_dash = 1;
+    for (size_t i = 0; src && src[i] && pos + 1 < dst_size; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_') {
+            dst[pos++] = (char)c;
+            last_dash = 0;
+        } else if (c >= 'A' && c <= 'Z') {
+            dst[pos++] = (char)(c - 'A' + 'a');
+            last_dash = 0;
+        } else if (!last_dash) {
+            dst[pos++] = '-';
+            last_dash = 1;
+        }
+    }
+    while (pos > 0 && dst[pos - 1] == '-') pos--;
+    dst[pos] = '\0';
+    if (!pos && dst_size > 8) strcpy(dst, "payload");
+}
+
+#define GIT_MAX_RELEASE_ASSETS 32
+
+typedef struct {
+    char filename[256];
+    char url[1024];
+    char checksum[65];
+} GitAsset;
+
+typedef struct {
+    GitAsset assets[GIT_MAX_RELEASE_ASSETS];
+    size_t count;
+} GitAssetList;
+
+static int git_visit_asset(const char *start, const char *end, void *context) {
+    GitAssetList *list = context;
+    if (list->count >= GIT_MAX_RELEASE_ASSETS) return 0;
+
+    GitAsset a;
+    memset(&a, 0, sizeof(a));
+    if (json_extract_string(start, end, "name", a.filename, sizeof(a.filename)) != JSON_STRING_OK)
+        return 0;
+    if (!git_is_payload_filename(a.filename)) return 0;
+    if (json_extract_string(start, end, "browser_download_url", a.url, sizeof(a.url)) != JSON_STRING_OK)
+        return 0;
+    if (strncasecmp(a.url, "https://", 8) != 0) return 0;
+
+    char digest[128] = "";
+    if (json_extract_string(start, end, "digest", digest, sizeof(digest)) == JSON_STRING_OK &&
+        strncasecmp(digest, "sha256:", 7) == 0 &&
+        repository_checksum_valid(digest + 7)) {
+        memcpy(a.checksum, digest + 7, 64);
+        a.checksum[64] = '\0';
+    }
+
+    list->assets[list->count++] = a;
+    return 0;
+}
+
+static int gitlab_visit_link(const char *start, const char *end, void *context) {
+    GitAssetList *list = context;
+    if (list->count >= GIT_MAX_RELEASE_ASSETS) return 0;
+
+    GitAsset a;
+    memset(&a, 0, sizeof(a));
+    if (json_extract_string(start, end, "direct_asset_url", a.url, sizeof(a.url)) != JSON_STRING_OK &&
+        json_extract_string(start, end, "url", a.url, sizeof(a.url)) != JSON_STRING_OK)
+        return 0;
+    if (strncasecmp(a.url, "https://", 8) != 0) return 0;
+
+    char link_name[256] = "";
+    json_extract_string(start, end, "name", link_name, sizeof(link_name));
+    if (git_is_payload_filename(link_name)) {
+        snprintf(a.filename, sizeof(a.filename), "%s", link_name);
+    } else {
+        git_url_basename(a.url, a.filename, sizeof(a.filename));
+        if (!git_is_payload_filename(a.filename)) return 0;
+    }
+
+    list->assets[list->count++] = a;
+    return 0;
+}
+
+static int gitlab_assets_member(const char *key, const char *start, const char *end, void *context) {
+    if (strcmp(key, "links") == 0) {
+        return json_visit_array(start, end, gitlab_visit_link, context);
+    }
+    return 0;
+}
+
+typedef struct {
+    char tag[128];
+    char published[32];
+    int  is_draft;
+    int  kind;
+    GitAssetList assets;
+} GitRelease;
+
+static int git_release_member(const char *key, const char *start, const char *end, void *context) {
+    GitRelease *rel = context;
+    if (strcmp(key, "tag_name") == 0) {
+        json_decode_string(start, end, rel->tag, sizeof(rel->tag));
+    } else if (strcmp(key, "published_at") == 0 || strcmp(key, "released_at") == 0) {
+        char pub[64] = "";
+        if (json_decode_string(start, end, pub, sizeof(pub)) == 0 && strlen(pub) >= 10) {
+            memcpy(rel->published, pub, 10);
+            rel->published[10] = '\0';
+        }
+    } else if (strcmp(key, "draft") == 0) {
+        if ((size_t)(end - start) == 4 && memcmp(start, "true", 4) == 0)
+            rel->is_draft = 1;
+    } else if (strcmp(key, "assets") == 0) {
+        if (rel->kind == SOURCE_GIT_GITLAB) {
+            if (json_visit_object(start, end, gitlab_assets_member, &rel->assets) != 0)
+                return -1;
+        } else {
+            if (json_visit_array(start, end, git_visit_asset, &rel->assets) != 0)
+                return -1;
+        }
+    }
+    return 0;
+}
+
+typedef struct {
+    GitRelease picked;
+    int kind;
+    int found;
+} GitReleasePick;
+
+static int git_visit_release_item(const char *start, const char *end, void *context) {
+    GitReleasePick *pick = context;
+    if (pick->found) return 0;
+    GitRelease candidate;
+    memset(&candidate, 0, sizeof(candidate));
+    candidate.kind = pick->kind;
+    if (json_visit_object(start, end, git_release_member, &candidate) != 0)
+        return -1;
+    if (!candidate.is_draft && candidate.assets.count > 0) {
+        pick->picked = candidate;
+        pick->found = 1;
+    }
+    return 0;
+}
+
+int sources_git_release_to_catalog(const char *json, size_t json_size, int kind,
+                                   const char *host, const char *owner, const char *repo,
+                                   char **out_json, size_t *out_size) {
+    if (!json || !json_size || !host || !host[0] || !owner || !owner[0] ||
+        !repo || !repo[0] || !out_json || !out_size)
+        return -1;
+    *out_json = NULL;
+    *out_size = 0;
+
+    const char *p = json;
+    const char *end = json + json_size;
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+    if (p >= end) return -1;
+
+    GitRelease rel;
+    memset(&rel, 0, sizeof(rel));
+    rel.kind = kind;
+    if (*p == '{') {
+        if (json_visit_object(p, end, git_release_member, &rel) != 0 ||
+            rel.is_draft || rel.assets.count == 0)
+            return -1;
+    } else if (*p == '[') {
+        GitReleasePick pick;
+        memset(&pick, 0, sizeof(pick));
+        pick.kind = kind;
+        if (json_visit_array(p, end, git_visit_release_item, &pick) != 0 || !pick.found)
+            return -1;
+        rel = pick.picked;
+    } else {
+        return -1;
+    }
+
+    size_t cap = 4096 + rel.assets.count * 4096;
+    char *buf = malloc(cap);
+    if (!buf) return -1;
+    JsonListBuilder jb = { buf, cap, 0, 1, 0 };
+
+    const char *category = (kind == SOURCE_GIT_GITHUB) ? "GitHub"
+                         : (kind == SOURCE_GIT_GITLAB) ? "GitLab" : "Git";
+    char cat_name[300], repo_url[512];
+    snprintf(cat_name, sizeof(cat_name), "%s/%s", owner, repo);
+    snprintf(repo_url, sizeof(repo_url), "https://%s/%s/%s", host, owner, repo);
+
+    char cat_name_e[6 * 300], owner_e[6 * 128], ver_e[6 * 128], pub_e[6 * 32], src_e[6 * 512];
+    json_escape_checked(&jb, cat_name, cat_name_e, sizeof(cat_name_e));
+    json_escape_checked(&jb, owner, owner_e, sizeof(owner_e));
+    json_escape_checked(&jb, rel.tag, ver_e, sizeof(ver_e));
+    json_escape_checked(&jb, rel.published, pub_e, sizeof(pub_e));
+    json_escape_checked(&jb, repo_url, src_e, sizeof(src_e));
+
+    json_append(&jb, "{\"name\":\"%s\",\"payloads\":[\n", cat_name_e);
+    for (size_t i = 0; i < rel.assets.count && !jb.error; i++) {
+        const GitAsset *a = &rel.assets.assets[i];
+        char stem[256];
+        size_t flen = strlen(a->filename);
+        size_t slen = flen > 4 ? flen - 4 : flen;
+        if (slen >= sizeof(stem)) slen = sizeof(stem) - 1;
+        memcpy(stem, a->filename, slen);
+        stem[slen] = '\0';
+
+        char id[128], display[384];
+        if (rel.assets.count == 1) {
+            git_make_slug(repo, id, sizeof(id));
+            snprintf(display, sizeof(display), "%s", repo);
+        } else {
+            git_make_slug(stem, id, sizeof(id));
+            snprintf(display, sizeof(display), "%s (%s)", repo, stem);
+        }
+
+        char id_e[6 * 128], name_e[6 * 384], file_e[6 * 256], url_e[6 * 1024];
+        json_escape_checked(&jb, id, id_e, sizeof(id_e));
+        json_escape_checked(&jb, display, name_e, sizeof(name_e));
+        json_escape_checked(&jb, a->filename, file_e, sizeof(file_e));
+        json_escape_checked(&jb, a->url, url_e, sizeof(url_e));
+
+        json_append(&jb,
+            "  {\"id\":\"%s\",\"name\":\"%s\",\"filename\":\"%s\",\"url\":\"%s\","
+            "\"version\":\"%s\",\"last_update\":\"%s\",\"category\":\"%s\","
+            "\"checksum\":\"%s\",\"author\":\"%s\",\"source\":\"%s\"}%s\n",
+            id_e, name_e, file_e, url_e, ver_e, pub_e, category,
+            a->checksum, owner_e, src_e,
+            (i + 1 < rel.assets.count) ? "," : "");
+    }
+    json_append(&jb, "]}\n");
+
+    if (jb.error) {
+        free(buf);
+        return -1;
+    }
+    *out_json = buf;
+    *out_size = jb.pos;
+    return 0;
+}
+
+static int fetch_git_endpoints_to_file(const char **endpoints, int endpoint_count, int kind,
+                                       const char *host, const char *owner, const char *repo,
+                                       const char *out_path) {
+    for (int attempt = 0; attempt < endpoint_count; attempt++) {
+        char raw_tmp[512];
+        snprintf(raw_tmp, sizeof(raw_tmp), "%s/.git-rel-XXXXXX", BASE_DATA_DIR);
+        int fd = mkstemp(raw_tmp);
+        if (fd < 0) return -1;
+        if (close(fd)) { remove(raw_tmp); return -1; }
+
+        if (download_to_file_limited(endpoints[attempt], raw_tmp, PLDMGR_MANIFEST_DOWNLOAD_LIMIT) != 0) {
+            remove(raw_tmp);
+            continue;
+        }
+
+        char *raw = NULL;
+        size_t raw_size = 0;
+        if (read_file_text(raw_tmp, &raw, &raw_size) != 0 || !raw || raw_size == 0) {
+            free(raw);
+            remove(raw_tmp);
+            continue;
+        }
+        remove(raw_tmp);
+
+        char *catalog = NULL;
+        size_t catalog_size = 0;
+        int ok = sources_git_release_to_catalog(raw, raw_size, kind, host, owner, repo, &catalog, &catalog_size);
+        free(raw);
+        if (ok == 0) {
+            int wr = write_file_text(out_path, catalog, catalog_size);
+            free(catalog);
+            return wr;
+        }
+    }
+    return -1;
+}
+
+static int fetch_source_manifest_to_file(const char *url, const char *out_path) {
+    char host[128], owner[128], repo[128];
+    int kind = SOURCE_GIT_NONE;
+    if (sources_git_parse_url(url, host, sizeof(host), owner, sizeof(owner),
+                              repo, sizeof(repo), &kind) != 0) {
+        return download_to_file_limited(url, out_path, PLDMGR_MANIFEST_DOWNLOAD_LIMIT);
+    }
+
+    char ep1[640], ep2[640];
+    if (kind == SOURCE_GIT_GITHUB) {
+        snprintf(ep1, sizeof(ep1), "https://api.github.com/repos/%s/%s/releases/latest", owner, repo);
+        snprintf(ep2, sizeof(ep2), "https://api.github.com/repos/%s/%s/releases?per_page=5", owner, repo);
+        const char *eps[2] = { ep1, ep2 };
+        return fetch_git_endpoints_to_file(eps, 2, kind, host, owner, repo, out_path);
+    }
+    if (kind == SOURCE_GIT_GITLAB) {
+        snprintf(ep1, sizeof(ep1), "https://%s/api/v4/projects/%s%%2F%s/releases?per_page=5", host, owner, repo);
+        const char *eps[1] = { ep1 };
+        return fetch_git_endpoints_to_file(eps, 1, kind, host, owner, repo, out_path);
+    }
+
+    /* Custom host (direct JSON, Gitea/Forgejo, or self-hosted GitLab): try direct JSON first. */
+    if (download_to_file_limited(url, out_path, PLDMGR_MANIFEST_DOWNLOAD_LIMIT) == 0) {
+        char *direct = NULL;
+        size_t direct_size = 0;
+        if (read_file_text(out_path, &direct, &direct_size) == 0 && direct && direct_size > 0) {
+            RepoPayload *items = NULL;
+            size_t count = 0;
+            int valid = (parse_repository_payloads(direct, &items, &count) == 0 && count > 0);
+            free(items);
+            free(direct);
+            if (valid) return 0;
+        } else {
+            free(direct);
+        }
+    }
+
+    snprintf(ep1, sizeof(ep1), "https://%s/api/v1/repos/%s/%s/releases/latest", host, owner, repo);
+    snprintf(ep2, sizeof(ep2), "https://%s/api/v1/repos/%s/%s/releases?limit=5", host, owner, repo);
+    const char *gitea_eps[2] = { ep1, ep2 };
+    if (fetch_git_endpoints_to_file(gitea_eps, 2, SOURCE_GIT_GITEA, host, owner, repo, out_path) == 0) {
+        return 0;
+    }
+
+    snprintf(ep1, sizeof(ep1), "https://%s/api/v4/projects/%s%%2F%s/releases?per_page=5", host, owner, repo);
+    const char *gitlab_eps[1] = { ep1 };
+    return fetch_git_endpoints_to_file(gitlab_eps, 1, SOURCE_GIT_GITLAB, host, owner, repo, out_path);
+}
+
 int sources_add(const char *url, char *msg_buf, size_t msg_size) {
     char tmp_path[512];
     char *json = NULL;
@@ -220,7 +668,7 @@ int sources_add(const char *url, char *msg_buf, size_t msg_size) {
         remove(tmp_path); snprintf(msg_buf, msg_size, "URL is too long"); return -1;
     }
 
-    if (download_to_file_limited(url, tmp_path, PLDMGR_MANIFEST_DOWNLOAD_LIMIT) != 0) {
+    if (fetch_source_manifest_to_file(url, tmp_path) != 0) {
         snprintf(msg_buf, msg_size, "URL unreachable or download failed");
         remove(tmp_path);
         return -1;
@@ -344,7 +792,7 @@ static int ensure_catalog_fresh(const char *url, int force_refresh) {
     int fd = mkstemp(tmp_path);
     if (fd < 0) return -1;
     if (close(fd)) { remove(tmp_path); return -1; }
-    if (download_to_file_limited(url, tmp_path, PLDMGR_MANIFEST_DOWNLOAD_LIMIT) != 0) {
+    if (fetch_source_manifest_to_file(url, tmp_path) != 0) {
         remove(tmp_path); return -1;
     }
 

@@ -70,6 +70,7 @@ test-host:
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_update_rules_tests.py
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_dns_fallback_tests.py
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_payload_api_tests.py
+	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_github_source_tests.py
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_http_tests.py --autoload-only
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_http_tests.py --logs-only
 	HOST_CC="$(HOST_CC)" $(PYTHON) tests/run_http_tests.py --config-only

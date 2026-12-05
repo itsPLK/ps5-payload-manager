@@ -2,6 +2,8 @@
 
 PS5 Payload Manager supports adding custom, third-party payload repositories (sources) in addition to the default official repository. This allows developers and communities to host and distribute their own payloads.
 
+You can also add a **direct Git repository URL** — **GitHub** (`https://github.com/<owner>/<repo>`), **GitLab** (`https://gitlab.com/<owner>/<repo>` or self-hosted GitLab), or **Gitea / Forgejo** (such as `https://codeberg.org/<owner>/<repo>`, `https://git.etawen.dev/<owner>/<repo>`, or any self-hosted instance) — without hosting a separate manifest JSON. Payload Manager automatically queries the repository's Releases API (falling back to the latest non-draft release for prerelease-only repos), lists all `.elf` / `.bin` assets, and uses each asset's SHA-256 `digest` when provided. For custom hosts, direct Payload Manager JSON URLs are always tried first, followed by Gitea/Forgejo and self-hosted GitLab Releases APIs, so existing manifest URLs remain unaffected.
+
 ---
 
 ## JSON Format Specification
