@@ -1,3 +1,11 @@
+## v0.6.6
+
+### 🛠️ Bug Fixes
+* **"Service Restored" Notifications**: Removed the web server health check added in v0.6.4. On some setups it kept restarting the server and showing "Service Restored" every few seconds ([#190](https://github.com/itsPLK/ps5-payload-manager/issues/190)).
+* **Stuck "Could not resolve hostname"**: Fixed DNS lookups staying broken after one failure when the secondary DNS is set to `127.0.0.2` (common in NanoDNS setups) ([#183](https://github.com/itsPLK/ps5-payload-manager/issues/183), [#186](https://github.com/itsPLK/ps5-payload-manager/pull/186)).
+
+**Full Changelog**: [v0.6.5...v0.6.6](https://github.com/itsPLK/ps5-payload-manager/compare/v0.6.5...v0.6.6)
+
 ## v0.6.5
 
 ### 🚀 Features & UX Improvements
