@@ -792,22 +792,22 @@ function App() {
               onClick={() => setSidebarExpanded(!sidebarExpanded)}
               className="p-3 bg-white/5 hover:bg-ps-blue hover:text-white rounded-xl transition-all mr-4 shrink-0"
             >
-              <Menu className="w-6 h-6" />
+              <Menu className="w-6 h-6 text-cyan-400" />
             </button>
             <div className={cn("flex items-center space-x-3 transition-all duration-500", sidebarExpanded ? "opacity-100 scale-100" : "opacity-0 scale-90 absolute pointer-events-none")}>
-              <div className="p-2 bg-ps-blue rounded-xl">
+              <div className="p-2 bg-blue-600 rounded-xl">
                 <LogoIcon className="w-6 h-6 text-white" />
               </div>
-              <span className="text-2xl font-bold tracking-tight text-white">PLDMGR</span>
+              <span className="pump-text text-2xl font-bold tracking-tight text-yellow-400">PLDMGR</span>
             </div>
           </div>
 
           <nav className="flex-1 space-y-2">
-            <NavButton sidebar sidebarExpanded={sidebarExpanded} active={view === 'dashboard'} onClick={() => navigate('dashboard')} icon={LayoutDashboard} label={t("app.nav.dashboard", "Dashboard")} />
-            <NavButton sidebar sidebarExpanded={sidebarExpanded} active={view === 'storage'} onClick={() => navigate('storage')} icon={Database} label={t("app.nav.storage", "Get Payloads")} />
-            <NavButton sidebar sidebarExpanded={sidebarExpanded} active={view === 'autoload'} onClick={() => navigate('autoload')} icon={RefreshCw} label={t("app.nav.autoload", "Autoload")} />
-            <NavButton sidebar sidebarExpanded={sidebarExpanded} active={view === 'processes'} onClick={() => navigate('processes')} icon={Cpu} label={t("app.nav.processes", "Active Processes")} />
-            <NavButton sidebar sidebarExpanded={sidebarExpanded} active={view === 'settings'} onClick={() => navigate('settings')} icon={Settings} label={t("app.nav.settings", "Settings")} />
+            <NavButton hoverColor="#22d3ee" sidebar sidebarExpanded={sidebarExpanded} active={view === 'dashboard'} onClick={() => navigate('dashboard')} icon={LayoutDashboard} label={t("app.nav.dashboard", "Dashboard")} />
+            <NavButton hoverColor="#3b82f6" sidebar sidebarExpanded={sidebarExpanded} active={view === 'storage'} onClick={() => navigate('storage')} icon={Database} label={t("app.nav.storage", "Get Payloads")} />
+            <NavButton hoverColor="#a855f7" sidebar sidebarExpanded={sidebarExpanded} active={view === 'autoload'} onClick={() => navigate('autoload')} icon={RefreshCw} label={t("app.nav.autoload", "Autoload")} />
+            <NavButton hoverColor="#22c55e" sidebar sidebarExpanded={sidebarExpanded} active={view === 'processes'} onClick={() => navigate('processes')} icon={Cpu} label={t("app.nav.processes", "Active Processes")} />
+            <NavButton hoverColor="#f97316" sidebar sidebarExpanded={sidebarExpanded} active={view === 'settings'} onClick={() => navigate('settings')} icon={Settings} label={t("app.nav.settings", "Settings")} />
           </nav>
 
           <div className="pt-6 border-t border-white/5">
@@ -980,7 +980,7 @@ function App() {
                     ) : isManageMode ? (
                       t("app.dashboard.removePayload", "Remove Payload")
                     ) : (
-                      <>{t("app.dashboard.title_1", "Launch")} <span className="text-ps-blue">{t("app.dashboard.title_2", "Payload")}</span></>
+                      <span><span className="text-blue-800">{t("app.dashboard.title_1", "Launch")}</span> <span className="pump-text text-yellow-400">{t("app.dashboard.title_2", "Payload")}</span></span>
                     )}
                   </h2>
                   <div className="flex items-center space-x-3">

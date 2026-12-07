@@ -104,7 +104,7 @@ const ActiveProcessesView = ({ addToast, showConfirm }) => {
     <div className="space-y-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-8">
         <h2 className="text-4xl font-extrabold text-white tracking-tight">
-          {t("active_processes.title_active", "Active")} <span className="text-ps-blue">{t("active_processes.title_processes", "Processes")}</span>
+          <span className="text-blue-500 font-black">{t("active_processes.title_active", "Active")}</span> <span className="pump-text text-yellow-400 font-black">{t("active_processes.title_processes", "Processes")}</span>
         </h2>
         <div className="flex items-center space-x-4">
           <label className="flex items-center space-x-3 cursor-pointer group">

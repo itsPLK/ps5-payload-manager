@@ -528,3 +528,84 @@ button:focus .animate-marquee,
   font-style: italic;
   color: #e4e4e7;
 }
+
+/* --- Custom UI Overrides --- */
+html, body, #root { background-color: transparent !important; }
+#matrixBg { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0 !important; opacity: 0.85 !important; pointer-events: none; }
+#root { position: relative; z-index: 10; }
+.min-h-screen, .ps5-bg { background-color: transparent !important; }
+.sidebar, .card, aside, main { background-color: rgba(0, 0, 0, 0.4) !important; }
+
+/* Fade Out and In Animation */
+@keyframes fade-out-in {
+    0% { opacity: 1; text-shadow: 0 0 20px rgba(255, 255, 255, 0.8); }
+    50% { opacity: 0; text-shadow: none; }
+    100% { opacity: 1; text-shadow: 0 0 20px rgba(255, 255, 255, 0.8); }
+}
+.pump-text { animation: fade-out-in 4s infinite ease-in-out; }
+
+/* Fix Active Background */
+.bg-ps-blue { background-color: transparent !important; box-shadow: none !important; border: none !important; }
+
+/* Pulsing Ring Animation */
+@keyframes ring-fade {
+    0% { outline: 2px solid rgba(59, 130, 246, 0.9); outline-offset: 2px; }
+    50% { outline: 2px solid rgba(59, 130, 246, 0.0); outline-offset: 2px; }
+    100% { outline: 2px solid rgba(59, 130, 246, 0.9); outline-offset: 2px; }
+}
+
+/* 1. Fix the Hamburger icon ONLY (Targeting the exact SVG class) */
+
+/* 2. Remove the static solid border on all cards so ONLY the outline shows */
+.glass-card, div.relative.rounded-xl, div.relative.rounded-2xl, .settings-row {
+    border: none !important;
+    box-shadow: none !important;
+}
+
+/* 3. Apply the pulsing ring to ALL clickable cards */
+.glass-card:hover,
+div.relative.rounded-xl:hover,
+div.relative.rounded-2xl:hover,
+.settings-row:hover,
+button:not(aside button):hover { 
+    animation: ring-fade 2.5s infinite ease-in-out !important;
+    border-radius: 1rem !important;
+}
+
+/* Clean up the double ring */
+.glass-card:hover, .group:hover {
+    border-color: transparent !important;
+}
+
+/* Apply the pulsing ring to Get Payloads and Settings */
+.glass-card:hover, 
+[class*="group"][class*="rounded-3xl"]:hover,
+[class*="group"][class*="rounded-ps-2xl"]:hover {
+    animation: ring-fade 2.5s infinite ease-in-out !important;
+    border-radius: 1rem !important;
+}
+
+/* Disable the glitchy React transition on the cards */
+.glass-card, 
+[class*="group"][class*="rounded-3xl"], 
+[class*="group"][class*="rounded-ps-2xl"] {
+    transition: none !important;
+}
+
+/* Re-apply the smooth pulsing ring */
+.glass-card:hover, 
+[class*="group"][class*="rounded-3xl"]:hover,
+[class*="group"][class*="rounded-ps-2xl"]:hover {
+    animation: ring-fade 2.5s infinite ease-in-out !important;
+    border-radius: 1rem !important;
+}
+
+/* Smooth Boot Fade-In */
+@keyframes boot-fade-in {
+    0% { opacity: 0; transform: scale(0.98); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+#root {
+    animation: boot-fade-in 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}

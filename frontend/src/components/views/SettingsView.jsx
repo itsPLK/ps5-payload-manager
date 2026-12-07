@@ -94,7 +94,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
     <div className="max-w-5xl mx-auto space-y-16 pb-20">
       <div className="space-y-4">
         <h2 className="text-4xl font-extrabold text-white tracking-tight">
-          {t("settings.title", "Settings")}
+          <span className="pump-text text-yellow-400 font-black">{t("settings.title", "Settings")}</span>
         </h2>
       </div>
 
@@ -363,7 +363,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
           {multiSources && (
             <button
               onClick={() => onNavigate('sources')}
-              className="group w-full text-left grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-ps-blue/50 hover:bg-ps-blue/5 transition-all gap-x-4 gap-y-3 md:gap-6"
+              className="group w-full text-left grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-transparent hover:bg-ps-blue/5 transition-all gap-x-4 gap-y-3 md:gap-6"
             >
               <div className="flex items-start md:items-center space-x-4 md:space-x-6 min-w-0 col-span-1">
                 <div className="p-3 md:p-4 bg-white/5 rounded-2xl group-hover:bg-ps-blue/10 transition-colors shrink-0">
@@ -394,7 +394,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
 
         <button
           onClick={() => setShowLogs(true)}
-          className="group w-full text-left grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-ps-blue/50 hover:bg-ps-blue/5 transition-all gap-x-4 gap-y-3 md:gap-6"
+          className="group w-full text-left grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-transparent hover:bg-ps-blue/5 transition-all gap-x-4 gap-y-3 md:gap-6"
         >
           <div className="flex items-start md:items-center space-x-4 md:space-x-6 min-w-0 col-span-1">
             <div className="p-3 md:p-4 bg-white/5 rounded-2xl group-hover:bg-ps-blue/10 transition-colors shrink-0">
