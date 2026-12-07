@@ -393,7 +393,7 @@ const StorageHub = ({
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight min-w-0">
-          {t("storage_hub.title_1", "Get")} <span className="text-ps-blue">{t("storage_hub.title_2", "Payloads")}</span>
+          <span className="text-blue-500 font-black">{t("storage_hub.title_1", "Get")}</span> <span className="pump-text text-yellow-400 font-black">{t("storage_hub.title_2", "Payloads")}</span>
         </h2>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0 max-w-full">
@@ -753,7 +753,7 @@ const StorageHub = ({
                 return (
                   <div
                     key={path}
-                    className="group flex flex-row items-center justify-between p-4 md:p-6 glass-card rounded-ps-2xl border-white/10 hover:border-ps-blue/30 gap-4"
+                    className="group flex flex-row items-center justify-between p-4 md:p-6 glass-card rounded-ps-2xl border-white/10 hover:border-transparent gap-4"
                   >
                     <div className="flex items-center space-x-4 md:space-x-6 min-w-0">
                       <div className="p-3 md:p-4 bg-white/5 rounded-2xl group-hover:bg-ps-blue/10 transition-colors shrink-0">

@@ -10,8 +10,78 @@
     <meta name="emoji-attribution" content="Twemoji graphics by Twitter, Inc. and contributors; CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; source https://github.com/jdecked/twemoji/tree/v15.1.0." />
     <title>[[TITLE_PLACEHOLDER]]</title>
   </head>
-  <body>
+  <body style="background-color: #000000 !important; margin: 0;">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
+<div id="ps5-status-bar" style="position: fixed; top: 10px; right: 20px; z-index: 99999; display: flex; gap: 15px; align-items: center; color: white; font-family: sans-serif; font-weight: bold; font-size: 14px;">
+    <span id="ps5-ip" style="color: #FFD700 !important; text-shadow: 0 0 8px rgba(255, 215, 0, 0.5);">127.0.0.1</span>
+    <span id="ps5-fw" style="color: #ffffff !important; text-shadow: 0 0 8px rgba(255, 255, 255, 0.5);">FW ...</span>
+    <span id="ps5-clock" style="color: #22d3ee !important; text-shadow: 0 0 8px rgba(34, 211, 238, 0.5);">00:00</span>
+</div>
+
+<canvas id="matrixBg"></canvas>
+
+<script>
+    // Clock, IP, FW Logic
+    setInterval(() => {
+        const now = new Date();
+        
+        let hours = now.getHours();
+        const ampm = hours >= 12 ? 'PM' : 'AM';
+        hours = hours % 12;
+        hours = hours ? hours : 12;
+        const strTime = String(hours).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0') + ' ' + ampm;
+        document.getElementById('ps5-clock').textContent = strTime;
+
+    }, 1000);
+    fetch('/getip').then(r => r.text()).then(ip => { if (ip) document.getElementById('ps5-ip').textContent = ip; }).catch(()=>{});
+    fetch('/version').then(r => r.json()).then(data => {
+        document.getElementById('ps5-fw').textContent = 'FW ' + (data && data.firmware ? data.firmware : '13.60');
+    }).catch(()=>{ document.getElementById('ps5-fw').textContent = 'FW 13.60'; });
+
+    // Matrix Rain
+    const canvas = document.getElementById('matrixBg');
+    const ctx = canvas.getContext('2d');
+    const glyphs = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF';
+    const fontSize = 18;
+    let columns = 0;
+    let drops = [];
+    function resizeMatrix() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        columns = Math.floor(canvas.width / fontSize);
+        drops = [];
+        for (let i = 0; i < columns; i++) drops.push(Math.random() * canvas.height / fontSize);
+    }
+    resizeMatrix();
+    window.addEventListener('resize', resizeMatrix);
+    
+    const colors = ['#00ffff', '#ff00ff', '#ffff00', '#00ff00', '#ff0000', '#ffffff'];
+    function drawMatrix() {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.08)'; 
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.font = fontSize + 'px monospace';
+        for (let i = 0; i < drops.length; i++) {
+            const ch = glyphs.charAt(Math.floor(Math.random() * glyphs.length));
+            ctx.fillStyle = colors[Math.floor(Math.random() * colors.length)];
+             ctx.fillText(ch, i * fontSize, drops[i] * fontSize);
+            if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+            drops[i]++;
+        }
+    }
+    setInterval(drawMatrix, 60);
+</script>
+<div id="black-overlay" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background-color: #000000; z-index: 999999; pointer-events: none;"></div>
+<script>
+    // Fade out the black overlay once the page is fully loaded
+    window.addEventListener('load', () => {
+        setTimeout(() => {
+            const overlay = document.getElementById('black-overlay');
+            overlay.style.transition = 'opacity 0.5s ease';
+            overlay.style.opacity = '0';
+            setTimeout(() => overlay.remove(), 500);
+        }, 100); // Small delay to ensure React has painted
+    });
+</script>
