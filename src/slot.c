@@ -549,6 +549,10 @@ static int slot_read_meta_unlocked(const char *slot_dir, SlotMeta *out_meta) {
                 if (ent->d_name[0] == '.') continue;
                 if (strcmp(ent->d_name, "meta.json") == 0) continue;
                 if (is_supported_ext(ent->d_name)) {
+                    char candidate[640];
+                    struct stat cst;
+                    snprintf(candidate, sizeof(candidate), "%s/%s", slot_dir, ent->d_name);
+                    if (stat(candidate, &cst) != 0 || !S_ISREG(cst.st_mode)) continue;
                     snprintf(out_meta->payload_path, sizeof(out_meta->payload_path),
                              "%s/%s", slot_dir, ent->d_name);
                     if (out_meta->filename[0] == '\0') {
@@ -1007,6 +1011,9 @@ int slot_migrate_legacy(void) {
 
             char old_file_path[640];
             snprintf(old_file_path, sizeof(old_file_path), "%s/%s", legacy_subdir, sub_ent->d_name);
+
+            struct stat old_st;
+            if (stat(old_file_path, &old_st) != 0 || !S_ISREG(old_st.st_mode)) continue;
 
             /* Read legacy sidecar if exists */
             char sidecar_path[700];
