@@ -78,7 +78,7 @@ static int is_mutation_route(const char *url) {
     int api = api_route(url);
     if (api != NOT_API) return api >= 0 && api_routes[api].post;
     const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SHUTDOWN,
-        ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_REPO_REFRESH,
+        ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_AUTOLOAD_SELECT, ROUTE_REPO_REFRESH,
         ROUTE_REPO_INSTALL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
         ROUTE_SOURCES_REMOVE, ROUTE_REPO_CACHE_CLEAR, ROUTE_USB_MOVE_PERFORM, ROUTE_PROCESS_KILL };
     for (size_t i = 0; i < sizeof(routes)/sizeof(routes[0]); i++)
@@ -451,6 +451,30 @@ static int read_autoload_list(char *out, size_t size, int include_delays) {
         result = -1;
     fclose(file);
     return result;
+}
+
+static int append_autoload_profiles_json(JsonListBuilder *jb, const AutoloadProfiles *profiles) {
+    json_append(jb, "[");
+    if (!profiles || profiles->count == 0) {
+        return json_append(jb, "]");
+    }
+    size_t esc_cap = 6 * AUTOLOAD_LIST_CAPACITY;
+    char *esc = malloc(esc_cap);
+    if (!esc) return json_builder_fail(jb);
+    char id_e[6 * AUTOLOAD_PROFILE_ID_MAX];
+    char name_e[6 * AUTOLOAD_PROFILE_NAME_MAX];
+    for (size_t i = 0; i < profiles->count && !jb->error; i++) {
+        if (pldmgr_json_escape(profiles->items[i].id, id_e, sizeof(id_e)) ||
+            pldmgr_json_escape(profiles->items[i].name, name_e, sizeof(name_e)) ||
+            pldmgr_json_escape(profiles->items[i].list, esc, esc_cap)) {
+            json_builder_fail(jb);
+            break;
+        }
+        json_append(jb, "%s{\"id\":\"%s\",\"name\":\"%s\",\"list\":\"%s\"}",
+                    i ? "," : "", id_e, name_e, esc);
+    }
+    free(esc);
+    return json_append(jb, "]");
 }
 
 /* ── Helper: Noisy routes ──────────────────────────────────── */
@@ -1059,29 +1083,68 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         if (mutation_authorized(conn)) pldmgr_autoload_frontend_ready();
         AutoloadSnapshot snapshot;
         pldmgr_autoload_get_snapshot(&snapshot);
-        char current_escaped[6 * 128], list_escaped[6 * 4096];
-        if (pldmgr_json_escape(snapshot.current,current_escaped,sizeof(current_escaped)) ||
-            pldmgr_json_escape(snapshot.list,list_escaped,sizeof(list_escaped)))
-            return send_request_error(conn,MHD_HTTP_INTERNAL_SERVER_ERROR,"Invalid autoload snapshot");
+        char current_escaped[6 * 128];
+        char active_id_e[6 * AUTOLOAD_PROFILE_ID_MAX];
+        char active_name_e[6 * AUTOLOAD_PROFILE_NAME_MAX];
+        char *list_escaped = malloc(6 * 4096);
+        if (!list_escaped) return send_out_of_memory(conn);
+        if (pldmgr_json_escape(snapshot.current, current_escaped, sizeof(current_escaped)) ||
+            pldmgr_json_escape(snapshot.list, list_escaped, 6 * 4096) ||
+            pldmgr_json_escape(snapshot.active_profile, active_id_e, sizeof(active_id_e)) ||
+            pldmgr_json_escape(snapshot.active_profile_name, active_name_e, sizeof(active_name_e))) {
+            free(list_escaped);
+            return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Invalid autoload snapshot");
+        }
+
+        AutoloadProfiles *profiles = calloc(1, sizeof(*profiles));
+        if (!profiles) {
+            free(list_escaped);
+            return send_out_of_memory(conn);
+        }
+        if (config_load_autoload_profiles(profiles) != 0) {
+            profiles->count = 0;
+            profiles->last_profile[0] = '\0';
+        }
 
         PldmgrConfig cfg;
         config_read(&cfg);
         char *resp_buf;
-        if (!alloc_response_buffer_small(&resp_buf))
+        if (!alloc_response_buffer_sized(&resp_buf, SOURCES_RESPONSE_BUFFER_SIZE)) {
+            free(profiles);
+            free(list_escaped);
             return send_out_of_memory(conn);
-        json_format(resp_buf, SMALL_RESPONSE_BUFFER_SIZE,
+        }
+        JsonListBuilder jb = { resp_buf, SOURCES_RESPONSE_BUFFER_SIZE, 0, 1, 0 };
+        json_append(&jb,
                  "{\"remaining\":%d,\"remaining_ms\":%lld,\"total\":%d,\"done\":%d,\"current\":\"%s\","
                  "\"list\":\"%s\",\"delay\":%d,\"KILL_DISC_PLAYER_ON_STARTUP\":%s,\"SCAN_USB_PAYLOADS\":%s,"
-                 "\"state\":\"%s\",\"successful\":%d,\"failed\":%d,\"skipped\":%d,\"outcomes\":\"%s\",\"entry_index\":%d,\"entry_duration_ms\":%d,\"entry_remaining_ms\":%lld}",
+                 "\"state\":\"%s\",\"successful\":%d,\"failed\":%d,\"skipped\":%d,\"outcomes\":\"%s\",\"entry_index\":%d,\"entry_duration_ms\":%d,\"entry_remaining_ms\":%lld,"
+                 "\"active_profile\":\"%s\",\"active_profile_name\":\"%s\",\"profiles\":",
                  snapshot.remaining, snapshot.remaining_ms, snapshot.total, snapshot.done, current_escaped,
                  list_escaped, snapshot.delay, cfg.kill_disc_player ? "true" : "false", snapshot.scan_usb_payloads ? "true" : "false",
-                 pldmgr_autoload_state_name(snapshot.state),snapshot.successful,snapshot.failed,snapshot.skipped,snapshot.outcomes,
-                 snapshot.entry_index,snapshot.entry_duration_ms,snapshot.entry_remaining_ms);
-        if (!resp_buf[0]) return send_serialization_error(conn, resp_buf);
-        resp = create_buffer_response(strlen(resp_buf),
-                                               (void *)resp_buf,
-                                               MHD_RESPMEM_MUST_FREE);
+                 pldmgr_autoload_state_name(snapshot.state), snapshot.successful, snapshot.failed, snapshot.skipped, snapshot.outcomes,
+                 snapshot.entry_index, snapshot.entry_duration_ms, snapshot.entry_remaining_ms,
+                 active_id_e, active_name_e);
+        free(list_escaped);
+        append_autoload_profiles_json(&jb, profiles);
+        free(profiles);
+        json_append(&jb, "}");
+        if (jb.error || !resp_buf[0]) return send_serialization_error(conn, resp_buf);
+        resp = create_buffer_response(jb.pos, (void *)resp_buf, MHD_RESPMEM_MUST_FREE);
         add_response_header(resp, "Content-Type", "application/json");
+    } else if (strcmp(url, ROUTE_AUTOLOAD_SELECT) == 0) {
+        const char *profile = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "profile");
+        if (!profile || !profile[0]) {
+            const char *err = "{\"ok\":false,\"message\":\"Missing profile parameter\"}";
+            resp = create_buffer_response(strlen(err), (void *)err, MHD_RESPMEM_PERSISTENT);
+            add_response_header(resp, "Content-Type", "application/json");
+            return send_response(conn, MHD_HTTP_BAD_REQUEST, resp);
+        }
+        int rc = pldmgr_autoload_select_profile(profile);
+        const char *body = rc == 0 ? "{\"ok\":true}" : "{\"ok\":false,\"message\":\"Invalid or inactive profile selection\"}";
+        resp = create_buffer_response(strlen(body), (void *)body, MHD_RESPMEM_PERSISTENT);
+        add_response_header(resp, "Content-Type", "application/json");
+        return send_response(conn, rc == 0 ? MHD_HTTP_OK : MHD_HTTP_CONFLICT, resp);
     } else if (strcmp(url, ROUTE_AUTOLOAD_CLEAR) == 0) {
         pldmgr_autoload_reset();
         const char *msg = "Autoload status cleared.\n";
@@ -1103,25 +1166,54 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR,
                                       "Autoload list is unreadable or exceeds the size limit");
 
-        char list_escaped[6 * 4096];
-        pldmgr_json_escape(list_buf, list_escaped, sizeof(list_escaped));
+        char *list_escaped = malloc(6 * 4096);
+        if (!list_escaped) return send_out_of_memory(conn);
+        pldmgr_json_escape(list_buf, list_escaped, 6 * 4096);
 
         int fav_exists = 0;
         char fav_buf[4096] = {0};
-        if (config_get_favorites_csv(fav_buf, sizeof(fav_buf), &fav_exists) != 0)
+        if (config_get_favorites_csv(fav_buf, sizeof(fav_buf), &fav_exists) != 0) {
+            free(list_escaped);
             return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Favorites list is unreadable or exceeds the size limit");
-        char fav_escaped[6 * 4096];
-        pldmgr_json_escape(fav_buf, fav_escaped, sizeof(fav_escaped));
+        }
+        char *fav_escaped = malloc(6 * 4096);
+        if (!fav_escaped) {
+            free(list_escaped);
+            return send_out_of_memory(conn);
+        }
+        pldmgr_json_escape(fav_buf, fav_escaped, 6 * 4096);
+
+        AutoloadProfiles *profiles = calloc(1, sizeof(*profiles));
+        if (!profiles) {
+            free(list_escaped);
+            free(fav_escaped);
+            return send_out_of_memory(conn);
+        }
+        if (config_load_autoload_profiles(profiles) != 0) {
+            free(profiles);
+            free(list_escaped);
+            free(fav_escaped);
+            return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR,
+                                      "Autoload profiles are unreadable or invalid");
+        }
+
+        char last_profile_e[6 * AUTOLOAD_PROFILE_ID_MAX];
+        pldmgr_json_escape(profiles->last_profile, last_profile_e, sizeof(last_profile_e));
 
         char *resp_buf;
-        if (!alloc_response_buffer_small(&resp_buf))
+        if (!alloc_response_buffer_sized(&resp_buf, SOURCES_RESPONSE_BUFFER_SIZE)) {
+            free(profiles);
+            free(list_escaped);
+            free(fav_escaped);
             return send_out_of_memory(conn);
-        json_format(resp_buf, SMALL_RESPONSE_BUFFER_SIZE,
+        }
+        JsonListBuilder jb = { resp_buf, SOURCES_RESPONSE_BUFFER_SIZE, 0, 1, 0 };
+        json_append(&jb,
                  "{\"AUTOLOAD_ENABLED\":%s,\"AUTOLOAD_LIST\":\"%s\",\"LAST_"
                  "REPOSITORY_UPDATE\":%ld,"
                  "\"AUTO_BROWSER_OPEN\":%s,\"AUTOLOAD_DELAY\":%d,\"KILL_DISC_PLAYER_ON_STARTUP\":%s,"
                  "\"SCAN_USB_PAYLOADS\":%s,\"AUTO_INSTALL_APP\":%s,"
-                 "\"AUTOLOAD_RETURN_TO_DASHBOARD\":%s,\"AUTOLOAD_RETURN_HOME\":%s,\"SHOW_DASHBOARD_ICONS\":%s,\"MULTI_SOURCES_ENABLED\":%s,\"PAYLOAD_API_ENABLED\":%s,\"FAVORITES\":\"%s\",\"FAVORITES_INITIALIZED\":%s}",
+                 "\"AUTOLOAD_RETURN_TO_DASHBOARD\":%s,\"AUTOLOAD_RETURN_HOME\":%s,\"SHOW_DASHBOARD_ICONS\":%s,\"MULTI_SOURCES_ENABLED\":%s,\"PAYLOAD_API_ENABLED\":%s,\"FAVORITES\":\"%s\",\"FAVORITES_INITIALIZED\":%s,\"LAST_AUTOLOAD_PROFILE\":\"%s\",\"AUTOLOAD_PROFILES\":",
                  cfg.autoload_enabled ? "true" : "false", list_escaped, cfg.last_repository_update,
                  cfg.auto_browser_open ? "true" : "false", cfg.autoload_delay,
                  cfg.kill_disc_player ? "true" : "false",
@@ -1132,11 +1224,14 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                  cfg.show_dashboard_icons ? "true" : "false",
                  cfg.multi_sources_enabled ? "true" : "false",
                  cfg.payload_api_enabled ? "true" : "false",
-                 fav_escaped, fav_exists ? "true" : "false");
-        if (!resp_buf[0]) return send_serialization_error(conn, resp_buf);
-        resp = create_buffer_response(strlen(resp_buf),
-                                               (void *)resp_buf,
-                                               MHD_RESPMEM_MUST_FREE);
+                 fav_escaped, fav_exists ? "true" : "false", last_profile_e);
+        free(list_escaped);
+        free(fav_escaped);
+        append_autoload_profiles_json(&jb, profiles);
+        free(profiles);
+        json_append(&jb, "}");
+        if (jb.error || !resp_buf[0]) return send_serialization_error(conn, resp_buf);
+        resp = create_buffer_response(jb.pos, (void *)resp_buf, MHD_RESPMEM_MUST_FREE);
         add_response_header(resp, "Content-Type", "application/json");
     } else if (strcmp(url, "/events") == 0) {
         struct LogSSEConnection *sse = malloc(sizeof(struct LogSSEConnection));

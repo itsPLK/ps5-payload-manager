@@ -24,7 +24,7 @@ try {
   const images = await (await request('/repository_icons?source=default')).json()
   assert.ok(entries.filter(entry => entry.icon_key).every(entry => images.icons[entry.icon_key]?.startsWith('data:image/')))
   const sources = await (await request('/sources_list')).json()
-  for (const route of ['/repository_cache_clear', '/abort', '/autoload_clear', '/repository_refresh', '/repository_install?id=test',
+  for (const route of ['/repository_cache_clear', '/abort', '/autoload_clear', '/autoload_select?profile=dev', '/repository_refresh', '/repository_install?id=test',
     '/sources_add?url=http://evil.invalid', '/sources_remove?index=1', '/manage:delete?slot=local/test',
     '/loadpayload:local/test', '/process_kill?pid=123', '/usb_move_perform?path=test', '/shutdown',
     '/set_config', '/sources_set', '/manage:upload?filename=test.elf']) {

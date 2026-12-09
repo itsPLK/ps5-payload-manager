@@ -212,7 +212,7 @@ def security_tests(port, storage, legacy=False):
         print("Previous implementation reproduced foreign GET/POST side effects and wildcard preflight")
         return
 
-    routes = ["/abort", "/autoload_clear", "/process_kill?pid=123", "/repository_refresh",
+    routes = ["/abort", "/autoload_clear", "/autoload_select?profile=dev", "/process_kill?pid=123", "/repository_refresh",
               "/repository_cache_clear", "/repository_install?id=test", "/sources_add?url=http://example.invalid",
               "/sources_remove?index=1", "/usb_move_perform?path=/mnt/usb0/test.elf",
               "/manage:delete?slot=local/test", "/loadpayload:missing.elf",

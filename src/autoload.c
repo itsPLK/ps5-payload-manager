@@ -32,7 +32,10 @@ static pthread_mutex_t lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t state_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t worker_thread;
-static int owned, running, cancel_requested, frontend_ready, home_cancelled;
+static int owned, running, cancel_requested, frontend_ready, home_cancelled, profile_selected;
+static char pending_selected_profile[AUTOLOAD_PROFILE_ID_MAX];
+static char available_profile_ids[AUTOLOAD_MAX_PROFILES][AUTOLOAD_PROFILE_ID_MAX];
+static size_t available_profile_count;
 static long long countdown_end, entry_delay_end;
 static AutoloadSnapshot status = {.state=AUTOLOAD_DISABLED, .remaining=-1, .remaining_ms=-1000,.entry_index=-1};
 
@@ -44,7 +47,7 @@ static long long now_ms(void) {
     return (long long)time.tv_sec * 1000 + time.tv_nsec / 1000000;
 }
 const char *pldmgr_autoload_state_name(AutoloadState state) {
-    const char *names[] = {"disabled", "waiting", "countdown", "executing", "done", "aborted", "failed"};
+    const char *names[] = {"disabled", "waiting", "selecting", "countdown", "executing", "done", "aborted", "failed"};
     return state >= AUTOLOAD_DISABLED && state <= AUTOLOAD_FAILED ? names[state] : "failed";
 }
 void pldmgr_autoload_get_snapshot(AutoloadSnapshot *out) {
@@ -80,6 +83,24 @@ void pldmgr_autoload_frontend_ready(void) {
     pthread_cond_broadcast(&state_cond);
     pthread_mutex_unlock(&state_mutex);
 }
+int pldmgr_autoload_select_profile(const char *profile_id) {
+    if (!profile_id || !profile_id[0] || strlen(profile_id) >= AUTOLOAD_PROFILE_ID_MAX) return -1;
+    pthread_mutex_lock(&state_mutex);
+    int ok = 0;
+    if (running && status.state == AUTOLOAD_SELECTING) {
+        for (size_t i = 0; i < available_profile_count; i++) {
+            if (!strcmp(available_profile_ids[i], profile_id)) {
+                snprintf(pending_selected_profile, sizeof(pending_selected_profile), "%s", profile_id);
+                profile_selected = 1;
+                ok = 1;
+                pthread_cond_broadcast(&state_cond);
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&state_mutex);
+    return ok ? 0 : -1;
+}
 static int cancelled(void *context) {
     (void)context;
     pthread_mutex_lock(&state_mutex);
@@ -103,34 +124,21 @@ static int wait_until(long long end, int waiting_frontend) {
 }
 /* Parse the exact sequence once. Counters and UI list derive from these entries,
  * not a second pass with different whitespace/delay rules or a newer file. */
-static int read_sequence(SequenceEntry **out, size_t *count, char list[4096]) {
+static int parse_sequence_buf(char *text, size_t size, const char *sep,
+                              SequenceEntry **out, size_t *count, char list[4096], int reject_comma) {
     *out=NULL; *count=0; list[0]=0;
-    int fd=open(AUTOLOAD_CONFIG_PATH,O_RDONLY|O_NONBLOCK);
-    if (fd<0) return errno==ENOENT ? 1 : -1;
-    struct stat info;
-    if (fstat(fd,&info) || !S_ISREG(info.st_mode) || info.st_size<0 || info.st_size>MAX_SEQUENCE_TEXT) {
-        close(fd); return -1;
-    }
-    FILE *file=fdopen(fd,"rb");
-    if (!file) { close(fd); return -1; }
-    char text[MAX_SEQUENCE_TEXT+1];
-    size_t size=fread(text,1,sizeof(text),file);
-    int failed=ferror(file);
-    if (fclose(file)) failed=1;
-    if (failed || size>MAX_SEQUENCE_TEXT || memchr(text,0,size)) return -1;
-    text[size]=0;
     size_t capacity=1;
-    for (size_t i=0;i<size;i++) if (text[i]=='\n') capacity++;
+    for (size_t i=0;i<size;i++) if (text[i]==sep[0]) capacity++;
     SequenceEntry *entries=calloc(capacity, sizeof(*entries));
     if (!entries) return -1;
     char *save=NULL; size_t pos=0;
-    for (char *line=strtok_r(text,"\n",&save);line;line=strtok_r(NULL,"\n",&save)) {
+    for (char *line=strtok_r(text,sep,&save);line;line=strtok_r(NULL,sep,&save)) {
         while (*line && isspace((unsigned char)*line)) line++;
         char *end=line+strlen(line);
         while (end>line && isspace((unsigned char)end[-1])) *--end=0;
         size_t length=strlen(line);
         if (!length) continue;
-        if (length > MAX_ENTRY_TEXT || strpbrk(line,"\r,")) goto invalid;
+        if (length > MAX_ENTRY_TEXT || strpbrk(line, reject_comma ? "\r," : "\r")) goto invalid;
         SequenceEntry *entry=&entries[*count];
         entry->delay_ms=-1;
         if (*line=='!') {
@@ -153,6 +161,33 @@ static int read_sequence(SequenceEntry **out, size_t *count, char list[4096]) {
     *out=entries; return 0;
 invalid:
     free(entries); *count=0; list[0]=0; return -1;
+}
+static int read_sequence(SequenceEntry **out, size_t *count, char list[4096]) {
+    *out=NULL; *count=0; list[0]=0;
+    int fd=open(AUTOLOAD_CONFIG_PATH,O_RDONLY|O_NONBLOCK);
+    if (fd<0) return errno==ENOENT ? 1 : -1;
+    struct stat info;
+    if (fstat(fd,&info) || !S_ISREG(info.st_mode) || info.st_size<0 || info.st_size>MAX_SEQUENCE_TEXT) {
+        close(fd); return -1;
+    }
+    FILE *file=fdopen(fd,"rb");
+    if (!file) { close(fd); return -1; }
+    char text[MAX_SEQUENCE_TEXT+1];
+    size_t size=fread(text,1,sizeof(text),file);
+    int failed=ferror(file);
+    if (fclose(file)) failed=1;
+    if (failed || size>MAX_SEQUENCE_TEXT || memchr(text,0,size)) return -1;
+    text[size]=0;
+    return parse_sequence_buf(text, size, "\n", out, count, list, 1);
+}
+static int parse_sequence_csv(const char *csv, SequenceEntry **out, size_t *count, char list[4096]) {
+    *out=NULL; *count=0; list[0]=0;
+    if (!csv) return 0;
+    size_t size=strlen(csv);
+    if (size > MAX_SEQUENCE_TEXT) return -1;
+    char text[MAX_SEQUENCE_TEXT+1];
+    memcpy(text, csv, size+1);
+    return parse_sequence_buf(text, size, ",", out, count, list, 0);
 }
 static void set_current(const char *key) {
     size_t length=strlen(key);
@@ -210,23 +245,122 @@ static void *autoload_worker(void *argument) {
     char list[4096]={0};
     PldmgrConfig cfg; config_read(&cfg);
     if (!cfg.autoload_enabled) { finish(AUTOLOAD_DISABLED); return NULL; }
-    int parsed=read_sequence(&entries,&count,list);
-    if (parsed) {
-        if (parsed<0) pldmgr_log("[Autoload] Invalid or unreadable sequence; no payloads launched.\n");
-        finish(parsed>0 ? AUTOLOAD_DISABLED : AUTOLOAD_FAILED); return NULL;
+    AutoloadProfiles *profiles=calloc(1,sizeof(*profiles));
+    if (!profiles) { finish(AUTOLOAD_FAILED); return NULL; }
+    if (config_load_autoload_profiles(profiles)!=0) {
+        free(profiles);
+        pldmgr_log("[Autoload] Invalid or unreadable profiles; no payloads launched.\n");
+        finish(AUTOLOAD_FAILED); return NULL;
     }
-    pthread_mutex_lock(&state_mutex);
-    status.delay=cfg.autoload_delay;
-    status.scan_usb_payloads=cfg.scan_usb_payloads;
-    memcpy(status.list,list,sizeof(list));
-    for (size_t i=0;i<count;i++) if (entries[i].delay_ms<0) status.outcomes[status.total++]='p';
-    status.state=AUTOLOAD_WAITING;
-    status.remaining=cfg.autoload_delay;
-    status.remaining_ms=(long long)cfg.autoload_delay*1000;
-    pthread_mutex_unlock(&state_mutex);
-    if (cfg.auto_browser_open) {
-        pldmgr_log("[Autoload] Browser Mode: Waiting for frontend connection...\n");
-        if (wait_until(now_ms()+PLDMGR_FRONTEND_WAIT_MS,1)) goto aborted;
+    if (profiles->count==0) {
+        free(profiles);
+        finish(AUTOLOAD_DISABLED); return NULL;
+    }
+
+    int multi_profile = profiles->count > 1;
+    if (multi_profile) {
+        size_t default_idx = 0;
+        if (profiles->last_profile[0]) {
+            for (size_t i=0;i<profiles->count;i++) {
+                if (!strcmp(profiles->items[i].id, profiles->last_profile)) { default_idx = i; break; }
+            }
+        }
+        pthread_mutex_lock(&state_mutex);
+        available_profile_count = profiles->count;
+        for (size_t i=0;i<profiles->count;i++) {
+            snprintf(available_profile_ids[i], sizeof(available_profile_ids[i]), "%s", profiles->items[i].id);
+        }
+        profile_selected = 0;
+        pending_selected_profile[0] = '\0';
+        status.delay = cfg.autoload_delay;
+        status.scan_usb_payloads = cfg.scan_usb_payloads;
+        snprintf(status.active_profile, sizeof(status.active_profile), "%s", profiles->items[default_idx].id);
+        snprintf(status.active_profile_name, sizeof(status.active_profile_name), "%s", profiles->items[default_idx].name);
+        snprintf(status.list, sizeof(status.list), "%s", profiles->items[default_idx].list);
+        status.state = AUTOLOAD_SELECTING;
+        status.remaining = 0;
+        status.remaining_ms = 0;
+        pthread_cond_broadcast(&state_cond);
+        pthread_mutex_unlock(&state_mutex);
+
+        if (!cfg.auto_browser_open && !pldmgr_server_is_active()) {
+            char ip[64];
+            if (pldmgr_get_local_ip(ip,sizeof(ip))!=0) strcpy(ip,"0.0.0.0");
+            pldmgr_notify("Payload Manager Running\nhttp://%s:%d\nSelect Autoload Profile",ip,MENU_PORT);
+        }
+        pldmgr_log("[Autoload] Multiple profiles configured (%zu); waiting for selection (default: %s)...\n",
+                   profiles->count, profiles->items[default_idx].name);
+
+        char chosen_id[AUTOLOAD_PROFILE_ID_MAX] = {0};
+        pthread_mutex_lock(&state_mutex);
+        while (!cancel_requested && !profile_selected) {
+            pthread_cond_wait(&state_cond, &state_mutex);
+        }
+        int aborted = cancel_requested;
+        if (profile_selected) {
+            snprintf(chosen_id, sizeof(chosen_id), "%s", pending_selected_profile);
+        }
+        available_profile_count = 0;
+        pthread_mutex_unlock(&state_mutex);
+
+        if (aborted) { free(profiles); goto aborted; }
+
+        const AutoloadProfile *chosen = NULL;
+        for (size_t i=0;i<profiles->count;i++) {
+            if (!strcmp(profiles->items[i].id, chosen_id)) { chosen = &profiles->items[i]; break; }
+        }
+        if (!chosen) { free(profiles); finish(AUTOLOAD_FAILED); return NULL; }
+
+        if (config_set_last_autoload_profile(chosen->id) != 0) {
+            pldmgr_log("[Autoload] Warning: Failed to save last selected profile '%s'.\n", chosen->id);
+        }
+
+        int parsed = parse_sequence_csv(chosen->list, &entries, &count, list);
+        if (parsed) {
+            free(profiles);
+            pldmgr_log("[Autoload] Invalid or unreadable sequence in profile '%s'; no payloads launched.\n", chosen->name);
+            finish(AUTOLOAD_FAILED); return NULL;
+        }
+        pldmgr_log("[Autoload] Selected profile: %s (%s)\n", chosen->name, chosen->id);
+        pthread_mutex_lock(&state_mutex);
+        snprintf(status.active_profile, sizeof(status.active_profile), "%s", chosen->id);
+        snprintf(status.active_profile_name, sizeof(status.active_profile_name), "%s", chosen->name);
+        memset(status.outcomes, 0, sizeof(status.outcomes));
+        status.total = 0; status.done = 0; status.successful = 0; status.failed = 0; status.skipped = 0;
+        status.delay = cfg.autoload_delay;
+        status.scan_usb_payloads = cfg.scan_usb_payloads;
+        memcpy(status.list, list, sizeof(list));
+        for (size_t i=0;i<count;i++) if (entries[i].delay_ms<0) status.outcomes[status.total++]='p';
+        status.state = AUTOLOAD_WAITING;
+        status.remaining = cfg.autoload_delay;
+        status.remaining_ms = (long long)cfg.autoload_delay * 1000;
+        pthread_mutex_unlock(&state_mutex);
+        free(profiles);
+    } else {
+        int parsed = profiles->has_profiles_file
+            ? parse_sequence_csv(profiles->items[0].list, &entries, &count, list)
+            : read_sequence(&entries, &count, list);
+        if (parsed) {
+            free(profiles);
+            if (parsed<0) pldmgr_log("[Autoload] Invalid or unreadable sequence; no payloads launched.\n");
+            finish(parsed>0 ? AUTOLOAD_DISABLED : AUTOLOAD_FAILED); return NULL;
+        }
+        pthread_mutex_lock(&state_mutex);
+        snprintf(status.active_profile, sizeof(status.active_profile), "%s", profiles->items[0].id);
+        snprintf(status.active_profile_name, sizeof(status.active_profile_name), "%s", profiles->items[0].name);
+        status.delay=cfg.autoload_delay;
+        status.scan_usb_payloads=cfg.scan_usb_payloads;
+        memcpy(status.list,list,sizeof(list));
+        for (size_t i=0;i<count;i++) if (entries[i].delay_ms<0) status.outcomes[status.total++]='p';
+        status.state=AUTOLOAD_WAITING;
+        status.remaining=cfg.autoload_delay;
+        status.remaining_ms=(long long)cfg.autoload_delay*1000;
+        pthread_mutex_unlock(&state_mutex);
+        free(profiles);
+        if (cfg.auto_browser_open) {
+            pldmgr_log("[Autoload] Browser Mode: Waiting for frontend connection...\n");
+            if (wait_until(now_ms()+PLDMGR_FRONTEND_WAIT_MS,1)) goto aborted;
+        }
     }
     if (cancelled(NULL)) goto aborted;
     pthread_mutex_lock(&state_mutex);
@@ -337,7 +471,7 @@ int pldmgr_autoload_start(void) {
     if (owned) { pthread_mutex_unlock(&lifecycle_mutex); return 0; }
     pthread_mutex_lock(&state_mutex);
     status=(AutoloadSnapshot){.state=AUTOLOAD_WAITING,.remaining=-1,.remaining_ms=-1000,.entry_index=-1};
-    cancel_requested=0; frontend_ready=0; home_cancelled=0; countdown_end=0; entry_delay_end=0; running=1;
+    cancel_requested=0; frontend_ready=0; home_cancelled=0; profile_selected=0; pending_selected_profile[0]=0; available_profile_count=0; countdown_end=0; entry_delay_end=0; running=1;
     int result=pthread_create(&worker_thread,NULL,autoload_worker,NULL);
     if (result) { running=0;status.state=AUTOLOAD_FAILED; }
     else owned=1;
@@ -373,7 +507,8 @@ void pldmgr_autoload_reset(void) {
     pthread_mutex_unlock(&state_mutex);
 }
 int pldmgr_autoload_update_config_entry(const char *old_key,const char *new_key) {
-    int result=config_update_list_entry(AUTOLOAD_CONFIG_PATH,old_key,new_key);
-    if (result) pldmgr_log("[Autoload] Failed to update entry: %s\n",old_key ? old_key : "");
-    return result;
+    int r1=config_update_list_entry(AUTOLOAD_CONFIG_PATH,old_key,new_key);
+    int r2=config_update_autoload_profiles_entry(old_key,new_key);
+    if (r1 || r2) pldmgr_log("[Autoload] Failed to update entry: %s\n",old_key ? old_key : "");
+    return (r1 || r2) ? -1 : 0;
 }
