@@ -1,0 +1,78 @@
+/*
+ * Right-to-left layout support for Arabic and Persian.
+ * The document direction is synchronized with the active i18next locale.
+ */
+html[dir="rtl"], html[dir="rtl"] body { direction: rtl; }
+html[dir="rtl"] .app-shell { direction: rtl; text-align: start; }
+html[dir="rtl"] .app-shell .text-left { text-align: right !important; }
+html[dir="rtl"] .app-shell .text-right { text-align: left !important; }
+
+html[dir="rtl"] .app-shell > aside {
+  border-right: 0 !important;
+  border-left: 1px solid rgba(255,255,255,.05) !important;
+}
+html[dir="rtl"] .app-shell .glass-panel {
+  border-right: 0;
+  border-left: 1px solid var(--color-ps-border);
+}
+
+/* Tailwind space-x utilities use physical margins. */
+html[dir="rtl"] .app-shell [class*="space-x-"] > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-x-reverse: 1;
+}
+
+/* Mirror common directional margins. */
+html[dir="rtl"] .app-shell [class~="mr-4"] { margin-right: 0 !important; margin-left: 1rem !important; }
+html[dir="rtl"] .app-shell [class~="mr-3"] { margin-right: 0 !important; margin-left: .75rem !important; }
+html[dir="rtl"] .app-shell [class~="mr-2"] { margin-right: 0 !important; margin-left: .5rem !important; }
+html[dir="rtl"] .app-shell [class~="ml-8"] { margin-left: 0 !important; margin-right: 2rem !important; }
+
+html[dir="rtl"] .app-shell .translate-x-2 { --tw-translate-x: -.5rem !important; }
+html[dir="rtl"] .app-shell .translate-x-7 { --tw-translate-x: -1.75rem !important; }
+
+html[dir="rtl"] .app-shell [data-toast-container] {
+  right: auto !important;
+  left: 1rem !important;
+}
+@media (min-width: 768px) {
+  html[dir="rtl"] .app-shell [class~="md:ml-8"] {
+    margin-left: 0 !important;
+    margin-right: 2rem !important;
+  }
+  html[dir="rtl"] .app-shell [class~="md:translate-x-10"] { --tw-translate-x: -2.5rem !important; }
+  html[dir="rtl"] .app-shell [data-toast-container] {
+    right: auto !important;
+    left: 2rem !important;
+  }
+}
+
+/* Markdown and documentation content. */
+html[dir="rtl"] .markdown-body { text-align: start; }
+html[dir="rtl"] .markdown-body ul,
+html[dir="rtl"] .markdown-body ol {
+  padding-right: 1.75rem !important;
+  padding-left: 0 !important;
+}
+html[dir="rtl"] .markdown-body li > ul,
+html[dir="rtl"] .markdown-body li > ol {
+  padding-right: 1.25rem !important;
+  padding-left: 0 !important;
+}
+html[dir="rtl"] .markdown-body blockquote {
+  border-left: 0;
+  border-right: 4px solid var(--color-ps-blue);
+  border-radius: .75rem 0 0 .75rem;
+}
+html[dir="rtl"] .markdown-body th { text-align: right; }
+
+/* Preserve LTR order for technical values and code samples. */
+html[dir="rtl"] .app-shell code,
+html[dir="rtl"] .app-shell pre,
+html[dir="rtl"] .app-shell kbd,
+html[dir="rtl"] .app-shell samp,
+html[dir="rtl"] .app-shell input[type="url"],
+html[dir="rtl"] .app-shell input[type="email"] {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
