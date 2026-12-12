@@ -1,3 +1,9 @@
+// Arabic and Persian use right-to-left page direction.
+export function isRtlLanguage(language) {
+  const primaryLanguage = String(language || '').toLowerCase().split(/[-_]/)[0];
+  return primaryLanguage === 'ar' || primaryLanguage === 'fa';
+}
+
 // Native language names remain readable on PS5 WebKit without Intl.DisplayNames.
 export const LANGUAGE_NAMES = {
   'en-US': 'English', 'nl-NL': 'Nederlands', 'pl-PL': 'Polski',
