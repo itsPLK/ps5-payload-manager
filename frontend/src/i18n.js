@@ -1,7 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
-import { legacyPluralSupport } from './utils/localeSupport';
+import { isRtlLanguage, legacyPluralSupport } from './utils/localeSupport';
 
 // Import all locales dynamically so they are bundled by Vite
 const resources = {};
@@ -10,6 +10,14 @@ for (const path in modules) {
   const language = path.match(/\/([^/]+)\.json$/)[1];
   resources[language] = { translation: modules[path].default || modules[path] };
 }
+
+const syncDocumentDirection = (language = i18n.resolvedLanguage || i18n.language || 'en-US') => {
+  if (typeof document === 'undefined') return;
+  document.documentElement.lang = language;
+  document.documentElement.dir = isRtlLanguage(language) ? 'rtl' : 'ltr';
+};
+
+i18n.on('languageChanged', syncDocumentDirection);
 
 i18n
   // detect user language
@@ -39,6 +47,6 @@ i18n
     interpolation: {
       escapeValue: false, // not needed for react as it escapes by default
     }
-  });
+  }, () => syncDocumentDirection());
 
 export default i18n;
