@@ -38,6 +38,16 @@ const AutoloadOverlay = ({ status, items = [], itemsLoading = false, onCancel, o
   const isDone = phase === 'done'
   const profiles = Array.isArray(status.profiles) ? status.profiles : []
   const [submittingProfileId, setSubmittingProfileId] = useState(null)
+  const defaultButtonRef = useRef(null)
+
+  useEffect(() => {
+    if (!isSelecting) return
+    const el = defaultButtonRef.current
+    if (!el) return
+    el.focus()
+    const frame = requestAnimationFrame(() => el.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [isSelecting, status.active_profile])
   const entries = autoloadSequenceItems(status)
   const { entry_index: entryIndex, current, done: completed, list } = status
   const listRef = useRef(null)
@@ -88,6 +98,8 @@ const AutoloadOverlay = ({ status, items = [], itemsLoading = false, onCancel, o
     const activeId = profiles.some(p => p.id === status.active_profile)
       ? status.active_profile
       : (profiles[0]?.id || null)
+    const defaultProfile = profiles.find(p => p.id === activeId) || profiles[0] || null
+    const otherProfiles = defaultProfile ? profiles.filter(p => p.id !== defaultProfile.id) : []
 
     const handleChooseProfile = async (profileId) => {
       if (submittingProfileId) return
@@ -99,118 +111,168 @@ const AutoloadOverlay = ({ status, items = [], itemsLoading = false, onCancel, o
       }
     }
 
-    return (
-      <div className="fixed inset-0 bg-[#08080a] z-[9999] px-5 md:px-10 py-6 overflow-y-auto custom-scrollbar">
-        <div className="mx-auto w-full max-w-[1100px] min-h-full flex flex-col justify-center space-y-8">
-          <div className="text-center space-y-3">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-ps-blue/15 border border-ps-blue/30 text-ps-blue mb-1">
-              <Layers className="w-8 h-8" />
+    const renderProfileCard = (profile, isDefault) => {
+      const isBusy = submittingProfileId === profile.id
+      const tokens = typeof profile.list === 'string'
+        ? profile.list.split(',').map(s => s.trim()).filter(Boolean)
+        : []
+      const payloadTokens = tokens.filter(tok => !/^!\d+$/.test(tok))
+
+      const sequenceChips = tokens.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tokens.map((tok, idx) => {
+            const isDelayTok = /^!\d+$/.test(tok)
+            const label = isDelayTok
+              ? `${Number(tok.slice(1)) / 1000}s`
+              : metadata(tok).name
+            return (
+              <span
+                key={`${profile.id}-${idx}-${tok}`}
+                className={cn(
+                  'px-2 py-0.5 rounded-lg text-xs font-semibold truncate max-w-[200px]',
+                  isDelayTok
+                    ? 'bg-ps-blue/15 text-ps-blue border border-ps-blue/25'
+                    : 'bg-white/5 text-zinc-300 border border-white/10'
+                )}
+              >
+                {label}
+              </span>
+            )
+          })}
+        </div>
+      )
+
+      if (isDefault) {
+        return (
+          <button
+            key={profile.id}
+            ref={defaultButtonRef}
+            type="button"
+            autoFocus
+            disabled={Boolean(submittingProfileId)}
+            onClick={() => handleChooseProfile(profile.id)}
+            className={cn(
+              'group glass-card rounded-ps-2xl border text-left transition-all flex flex-col justify-between gap-2.5 focus:outline-none w-full',
+              'px-5 py-4 md:py-5 border-ps-blue bg-ps-blue/15 ring-2 ring-ps-blue/50 hover:bg-ps-blue/20 focus:ring-4 focus:ring-ps-blue/70',
+              submittingProfileId && !isBusy ? 'opacity-50' : ''
+            )}
+          >
+            <div className="flex items-center justify-between gap-3 w-full">
+              <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-extrabold text-white truncate text-xl md:text-2xl">
+                  {profile.name}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-ps-blue text-white shrink-0">
+                  {t('autoload_overlay.last_used', 'Last Used')}
+                </span>
+                <span className="text-xs md:text-sm text-zinc-400 font-medium shrink-0">
+                  {payloadTokens.length === 0
+                    ? t('autoload.sequence_empty', 'Sequence Empty')
+                    : t('storage_hub.payload_count', { count: payloadTokens.length })}
+                </span>
+              </div>
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all bg-ps-blue text-white">
+                {isBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5 fill-current" />}
+              </div>
             </div>
-            <h2 className="text-3xl md:text-5xl font-black text-white tracking-tight">
-              {t('autoload_overlay.select_title_1', 'Select Autoload')}{' '}
-              <span className="text-ps-blue">{t('autoload_overlay.select_title_2', 'Profile')}</span>
-            </h2>
-            <p className="text-sm md:text-lg text-zinc-400 max-w-2xl mx-auto">
+            {sequenceChips}
+          </button>
+        )
+      }
+
+      return (
+        <button
+          key={profile.id}
+          type="button"
+          disabled={Boolean(submittingProfileId)}
+          onClick={() => handleChooseProfile(profile.id)}
+          className={cn(
+            'group glass-card rounded-ps-xl border text-left transition-all focus:outline-none w-full',
+            'px-4 py-3 border-white/10 bg-white/[0.03] hover:border-ps-blue/70 hover:bg-ps-blue/10 focus:border-ps-blue focus:ring-2 focus:ring-ps-blue/50',
+            'flex justify-between gap-3',
+            isPS5 ? 'flex-row items-center' : 'flex-col sm:flex-row sm:items-center',
+            submittingProfileId && !isBusy ? 'opacity-50' : ''
+          )}
+        >
+          <div className={cn(
+            'min-w-0 shrink-0 flex items-baseline gap-2.5',
+            isPS5 ? 'w-[220px] flex-col gap-0.5' : 'sm:w-[200px] md:w-[220px] sm:flex-col sm:gap-0.5'
+          )}>
+            <span className="font-bold text-white truncate text-base md:text-lg max-w-full">
+              {profile.name}
+            </span>
+            <span className="text-xs text-zinc-400 font-medium shrink-0">
+              {payloadTokens.length === 0
+                ? t('autoload.sequence_empty', 'Sequence Empty')
+                : t('storage_hub.payload_count', { count: payloadTokens.length })}
+            </span>
+          </div>
+          <div className="flex-1 min-w-0">
+            {sequenceChips}
+          </div>
+          <div className={cn(
+            'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all bg-white/10 text-zinc-300 group-hover:bg-ps-blue group-hover:text-white group-focus:bg-ps-blue group-focus:text-white',
+            !isPS5 && 'self-end sm:self-center'
+          )}>
+            {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+          </div>
+        </button>
+      )
+    }
+
+    return (
+      <div className="fixed inset-0 bg-[#08080a] z-[9999] px-4 sm:px-6 md:px-10 py-4 md:py-6 overflow-y-auto custom-scrollbar">
+        <div
+          className={cn(
+            'mx-auto w-full max-w-[920px] flex flex-col items-center',
+            isPS5 ? 'h-full justify-start' : 'min-h-full md:h-full justify-center md:justify-start'
+          )}
+          style={isPS5 ? { height: '100%' } : undefined}
+        >
+          <div
+            className={cn(
+              'w-full flex flex-col items-center justify-end text-center pb-3 md:pb-4 gap-2',
+              !isPS5 && 'md:flex-1'
+            )}
+            style={isPS5 ? { flex: '1 1 0px', justifyContent: 'flex-end', minHeight: 'calc(50% - 56px)' } : undefined}
+          >
+            <div className="flex items-center justify-center gap-2.5">
+              <div className="inline-flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-ps-blue/15 border border-ps-blue/30 text-ps-blue shrink-0">
+                <Layers className="w-5 h-5" />
+              </div>
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-white tracking-tight">
+                {t('autoload_overlay.select_title_1', 'Select Autoload')}{' '}
+                <span className="text-ps-blue">{t('autoload_overlay.select_title_2', 'Profile')}</span>
+              </h2>
+            </div>
+            <p className="text-xs md:text-sm text-zinc-400 max-w-xl mx-auto">
               {t('autoload_overlay.select_subtitle', 'Choose which payload sequence to launch. Your last used profile is pre-selected.')}
             </p>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={onCancel}
+                className="px-6 py-2 rounded-xl text-sm md:text-base font-bold border bg-white/5 border-white/10 text-zinc-300 hover:bg-red-600 hover:border-red-600 hover:text-white focus:bg-red-600 focus:border-red-600 focus:text-white focus:outline-none transition-colors"
+              >
+                {t('autoload_overlay.abort_btn', 'Abort Autoload')}
+              </button>
+            </div>
           </div>
 
-          <div className={cn(
-            'grid gap-4',
-            isPS5 ? 'grid-cols-2' : 'grid-cols-1 md:grid-cols-2'
-          )}>
-            {profiles.map((profile) => {
-              const isDefault = profile.id === activeId
-              const isBusy = submittingProfileId === profile.id
-              const tokens = typeof profile.list === 'string'
-                ? profile.list.split(',').map(s => s.trim()).filter(Boolean)
-                : []
-              const payloadTokens = tokens.filter(tok => !/^!\d+$/.test(tok))
+          {defaultProfile && (
+            <div className="shrink-0 w-full" style={{ flexShrink: 0 }}>
+              {renderProfileCard(defaultProfile, true)}
+            </div>
+          )}
 
-              return (
-                <button
-                  key={profile.id}
-                  type="button"
-                  autoFocus={isDefault}
-                  disabled={Boolean(submittingProfileId)}
-                  onClick={() => handleChooseProfile(profile.id)}
-                  className={cn(
-                    'group glass-card p-5 md:p-6 rounded-ps-2xl border text-left transition-all flex flex-col justify-between gap-4 focus:outline-none',
-                    isDefault
-                      ? 'border-ps-blue bg-ps-blue/15 ring-2 ring-ps-blue/40 hover:bg-ps-blue/20 focus:ring-4 focus:ring-ps-blue/60'
-                      : 'border-white/10 bg-white/[0.03] hover:border-ps-blue/70 hover:bg-ps-blue/10 focus:border-ps-blue focus:ring-2 focus:ring-ps-blue/50',
-                    submittingProfileId && !isBusy ? 'opacity-50' : ''
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-3 w-full">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center flex-wrap gap-2">
-                        <span className="text-xl md:text-2xl font-extrabold text-white truncate">
-                          {profile.name}
-                        </span>
-                        {isDefault && (
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-ps-blue text-white shrink-0">
-                            {t('autoload_overlay.last_used', 'Last Used')}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs md:text-sm text-zinc-400 font-medium">
-                        {payloadTokens.length === 0
-                          ? t('autoload.sequence_empty', 'Sequence Empty')
-                          : t('storage_hub.payload_count', { count: payloadTokens.length })}
-                      </p>
-                    </div>
-                    <div className={cn(
-                      'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all',
-                      isDefault
-                        ? 'bg-ps-blue text-white'
-                        : 'bg-white/10 text-zinc-300 group-hover:bg-ps-blue group-hover:text-white group-focus:bg-ps-blue group-focus:text-white'
-                    )}>
-                      {isBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5 fill-current" />}
-                    </div>
-                  </div>
-
-                  {tokens.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {tokens.slice(0, 6).map((tok, idx) => {
-                        const isDelayTok = /^!\d+$/.test(tok)
-                        const label = isDelayTok
-                          ? `${Number(tok.slice(1)) / 1000}s`
-                          : metadata(tok).name
-                        return (
-                          <span
-                            key={`${profile.id}-${idx}-${tok}`}
-                            className={cn(
-                              'px-2.5 py-1 rounded-lg text-xs font-semibold truncate max-w-[180px]',
-                              isDelayTok
-                                ? 'bg-ps-blue/15 text-ps-blue border border-ps-blue/25'
-                                : 'bg-white/5 text-zinc-300 border border-white/10'
-                            )}
-                          >
-                            {label}
-                          </span>
-                        )
-                      })}
-                      {tokens.length > 6 && (
-                        <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white/5 text-zinc-400 border border-white/10">
-                          +{tokens.length - 6}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="flex justify-center pt-2">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-8 py-4 rounded-2xl text-base md:text-lg font-bold border bg-white/5 border-white/10 text-zinc-300 hover:bg-red-600 hover:border-red-600 hover:text-white focus:bg-red-600 focus:border-red-600 focus:text-white focus:outline-none transition-colors"
-            >
-              {t('autoload_overlay.abort_btn', 'Abort Autoload')}
-            </button>
+          <div
+            className={cn(
+              'w-full flex flex-col items-center justify-start pt-3 md:pt-4 pb-4 md:pb-6 gap-2.5',
+              !isPS5 && 'md:flex-1'
+            )}
+            style={isPS5 ? { flex: '1 1 0px', justifyContent: 'flex-start' } : undefined}
+          >
+            {otherProfiles.map(profile => renderProfileCard(profile, false))}
           </div>
         </div>
       </div>
