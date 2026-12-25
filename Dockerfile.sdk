@@ -27,8 +27,11 @@ RUN ln -s /usr/bin/clang-18 /usr/bin/clang && \
 # Set up environment
 WORKDIR /opt
 
-# Clone the SDK
-RUN git clone https://github.com/ps5-payload-dev/sdk.git ps5-payload-sdk-source
+# Pin the SDK runtime that includes firmware 14.42. Changing this build argument
+# invalidates the cached SDK layer; a clone of a moving branch alone does not.
+ARG PS5_SDK_REF=dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+RUN git clone https://github.com/ps5-payload-dev/sdk.git ps5-payload-sdk-source && \
+    git -C ps5-payload-sdk-source checkout --detach "$PS5_SDK_REF"
 
 # Build and Install the SDK to /opt/ps5-payload-sdk
 WORKDIR /opt/ps5-payload-sdk-source

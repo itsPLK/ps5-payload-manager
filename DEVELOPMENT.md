@@ -11,10 +11,20 @@ make frontend-build
 ```
 
 ### 2. Build the SDK Docker Image
-If you haven't already, build the SDK environment:
+Build the SDK environment, including when upgrading an existing build setup:
 ```bash
 docker build -t ps5-payload-sdk-pldmgr -f Dockerfile.sdk .
 ```
+
+The Dockerfile pins PS5 Payload SDK commit
+`dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0`, which includes firmware 14.42
+runtime support. A previously built image can contain an older SDK despite
+using the same `ps5-payload-sdk-pldmgr` tag. Rebuilding applies the pinned
+revision and reuses unaffected Docker layers. `build_release.sh` always runs
+this build step, so an existing image cannot silently bypass an SDK update.
+For a different SDK revision, pass `--build-arg PS5_SDK_REF=<commit>` to the
+Docker build command. Existing release ELFs must be rebuilt to receive the
+updated runtime.
 
 ### 3. Build the ELF
 Use the SDK container after building the frontend. Preserve your working ELF
