@@ -1,6 +1,6 @@
 import { saveConfigOnExit } from '../../utils/mutationRequest'
 import React, { useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react'
-import { RefreshCw, Loader2, ArrowLeft, ArrowRight, Activity, Zap, ChevronUp, ChevronDown, Trash2, Globe } from 'lucide-react'
+import { RefreshCw, Loader2, ArrowLeft, ArrowRight, Activity, Zap, ChevronUp, ChevronDown, Trash2, Globe, Plus, Pencil, Layers } from 'lucide-react'
 import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag } from '../../utils/helpers'
 import { useTranslation } from 'react-i18next'
 import PayloadName from '../ui/PayloadName'
@@ -28,9 +28,18 @@ const AutoloadView = ({
   const showDelayModal = delayModalProp !== undefined ? delayModalProp : localDelayModal
   const setShowDelayModal = setDelayModalProp || setLocalDelayModal
   const [customDelay, setCustomDelay] = useState('')
+  const [profileModal, setProfileModal] = useState({ show: false, mode: 'create', profileId: null, name: '' })
+  const [deleteProfileConfirm, setDeleteProfileConfirm] = useState(null)
   const [session] = useState(createAutoloadEditorSession)
-  const { initialized: isInitialized, enabled, list: autoloadList, error: saveError } =
-    useSyncExternalStore(session.subscribe, session.getSnapshot)
+  const {
+    initialized: isInitialized,
+    enabled,
+    list: autoloadList,
+    profiles = [],
+    activeProfileId,
+    lastProfile,
+    error: saveError,
+  } = useSyncExternalStore(session.subscribe, session.getSnapshot)
 
   useEffect(() => { session.setSave(onSaveConfig) }, [session, onSaveConfig])
   useEffect(() => { session.initialize(config) }, [session, config])
@@ -155,6 +164,40 @@ const AutoloadView = ({
   )
 
   const handleToggle = val => session.edit({ enabled: val })
+
+  const activeProfile = useMemo(() => {
+    if (profiles.length === 0) return null
+    return profiles.find(p => p.id === activeProfileId) || profiles[0]
+  }, [profiles, activeProfileId])
+
+  const openCreateProfile = () => {
+    setProfileModal({ show: true, mode: 'create', profileId: null, name: '' })
+  }
+
+  const openRenameProfile = () => {
+    if (!activeProfile) return
+    setProfileModal({ show: true, mode: 'rename', profileId: activeProfile.id, name: activeProfile.name })
+  }
+
+  const submitProfileModal = (e) => {
+    e?.preventDefault()
+    const trimmed = profileModal.name.trim()
+    if (!trimmed) return
+    if (trimmed.length >= 64) {
+      onToast(t("autoload.profile_name_too_long", "Profile name must be under 64 characters."), 'error')
+      return
+    }
+    if (profileModal.mode === 'create') {
+      const created = session.addProfile(trimmed)
+      if (!created) {
+        onToast(t("autoload.profile_limit", "Maximum number of profiles reached."), 'error')
+        return
+      }
+    } else if (profileModal.mode === 'rename' && profileModal.profileId) {
+      session.renameProfile(profileModal.profileId, trimmed)
+    }
+    setProfileModal({ show: false, mode: 'create', profileId: null, name: '' })
+  }
 
   const addPayload = (slotKey) => {
     const latest = session.getSnapshot().list
@@ -463,6 +506,77 @@ const AutoloadView = ({
   return (
     <div className="h-full flex flex-col min-h-0">
       {saveNotice}
+      <div className="mb-4 shrink-0 glass-panel px-4 py-3 rounded-ps-2xl border-white/10 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center flex-wrap gap-2 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-400 mr-1 shrink-0">
+              <Layers className="w-4 h-4 text-ps-blue" />
+              <span>{t("autoload.profiles_label", "Profiles")}</span>
+            </div>
+            {(profiles.length > 0 ? profiles : [{ id: 'default', name: t("autoload.default_profile", "Default") }]).map((profile) => {
+              const isSelected = profiles.length > 0 ? profile.id === activeProfile?.id : true
+              const isLast = profiles.length > 1 && profile.id === lastProfile
+              return (
+                <button
+                  key={profile.id}
+                  type="button"
+                  onClick={() => profiles.length > 0 && session.selectProfile(profile.id)}
+                  className={cn(
+                    "px-3.5 py-1.5 rounded-xl text-sm font-bold transition-all border flex items-center gap-2",
+                    isSelected
+                      ? "bg-ps-blue border-ps-blue text-white shadow-lg"
+                      : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white"
+                  )}
+                >
+                  <span className="truncate max-w-[160px]">{profile.name}</span>
+                  {isLast && (
+                    <span className={cn(
+                      "w-2 h-2 rounded-full shrink-0",
+                      isSelected ? "bg-white" : "bg-ps-blue"
+                    )} title={t("autoload_overlay.last_used", "Last Used")} />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openCreateProfile}
+              disabled={profiles.length >= 16}
+              className="px-3 py-1.5 rounded-xl bg-ps-blue/15 hover:bg-ps-blue text-ps-blue hover:text-white border border-ps-blue/30 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t("autoload.new_profile_btn", "New Profile")}</span>
+            </button>
+            {activeProfile && (
+              <button
+                type="button"
+                onClick={openRenameProfile}
+                title={t("autoload.rename_profile_btn", "Rename Profile")}
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border border-white/10 transition-all"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {profiles.length > 1 && activeProfile && (
+              <button
+                type="button"
+                onClick={() => setDeleteProfileConfirm(activeProfile)}
+                title={t("autoload.delete_profile_btn", "Delete Profile")}
+                className="p-2 rounded-xl bg-white/5 hover:bg-red-600 text-zinc-300 hover:text-white border border-white/10 hover:border-red-500 transition-all"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+        {profiles.length > 1 && (
+          <p className="text-xs text-zinc-400">
+            {t("autoload.multi_profile_hint", "Multiple profiles configured — you will be prompted to select one at startup (last used is auto-selected).")}
+          </p>
+        )}
+      </div>
       <div className="flex-1 flex flex-col min-h-0">
         <div className={cn(
           "gap-8 h-full min-h-0",
@@ -524,6 +638,83 @@ const AutoloadView = ({
             </div>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        show={profileModal.show}
+        title={profileModal.mode === 'rename'
+          ? t("autoload.profile_modal.rename_title", "Rename Profile")
+          : t("autoload.profile_modal.create_title", "New Autoload Profile")}
+        onClose={() => setProfileModal({ show: false, mode: 'create', profileId: null, name: '' })}
+        footer={
+          <div className="flex w-full gap-3">
+            <button
+              type="button"
+              onClick={() => setProfileModal({ show: false, mode: 'create', profileId: null, name: '' })}
+              className="flex-1 py-4 bg-white/5 hover:bg-white/10 text-white rounded-2xl font-bold uppercase tracking-tight transition-all"
+            >
+              {t("app.buttons.cancel", "Cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={submitProfileModal}
+              disabled={!profileModal.name.trim()}
+              className="flex-1 py-4 bg-ps-blue hover:bg-ps-blue/80 disabled:opacity-40 text-white rounded-2xl font-black uppercase tracking-tight transition-all"
+            >
+              {profileModal.mode === 'rename'
+                ? t("autoload.profile_modal.save_btn", "Save")
+                : t("autoload.profile_modal.create_btn", "Create")}
+            </button>
+          </div>
+        }
+      >
+        <form onSubmit={submitProfileModal} className="space-y-4">
+          <label className="block space-y-2">
+            <span className="label-caps !text-zinc-400 text-sm">
+              {t("autoload.profile_modal.name_label", "Profile Name")}
+            </span>
+            <input
+              type="text"
+              autoFocus
+              maxLength={63}
+              placeholder={t("autoload.profile_modal.placeholder", "e.g. dev, kstuffv1, kstuffv2")}
+              value={profileModal.name}
+              onChange={(e) => setProfileModal(prev => ({ ...prev, name: e.target.value }))}
+              className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-white text-lg font-bold focus:border-ps-blue outline-none transition-all"
+            />
+          </label>
+        </form>
+      </Modal>
+
+      <Modal
+        show={Boolean(deleteProfileConfirm)}
+        title={t("autoload.delete_profile_modal.title", "Delete Profile")}
+        onClose={() => setDeleteProfileConfirm(null)}
+        footer={
+          <div className="flex w-full gap-3">
+            <button
+              type="button"
+              onClick={() => setDeleteProfileConfirm(null)}
+              className="flex-1 py-4 bg-white/5 hover:bg-white/10 text-white rounded-2xl font-bold uppercase tracking-tight transition-all"
+            >
+              {t("app.buttons.cancel", "Cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (deleteProfileConfirm) session.deleteProfile(deleteProfileConfirm.id)
+                setDeleteProfileConfirm(null)
+              }}
+              className="flex-1 py-4 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-black uppercase tracking-tight transition-all"
+            >
+              {t("app.buttons.confirm", "Confirm")}
+            </button>
+          </div>
+        }
+      >
+        <p>
+          {t("autoload.delete_profile_modal.message", "Delete profile \"{{name}}\"?", { name: deleteProfileConfirm?.name || '' })}
+        </p>
       </Modal>
     </div>
   )

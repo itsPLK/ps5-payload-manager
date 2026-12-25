@@ -88,3 +88,42 @@ test('request scope cancels native transport or guards stale callbacks on older 
   assert.equal(fallback.signal, undefined); assert.equal(fallback.aborted, false)
   fallback.abort(); fallback.abort(); assert.equal(fallback.aborted, true)
 })
+test('autoload profiles support creating, switching, editing, renaming and deleting profiles', async () => {
+  const session = createAutoloadEditorSession(), calls = []
+  session.setSave(value => new Promise(resolve => calls.push({ value, resolve })))
+  session.initialize({
+    AUTOLOAD_ENABLED: true,
+    AUTOLOAD_LIST: 'a',
+    LAST_AUTOLOAD_PROFILE: 'kstuffv1',
+    AUTOLOAD_PROFILES: [
+      { id: 'dev', name: 'dev', list: 'elfldr.elf,ftpsrv.elf' },
+      { id: 'kstuffv1', name: 'kstuffv1', list: 'kstuff_v1.elf' },
+    ],
+  })
+  assert.equal(session.getSnapshot().activeProfileId, 'kstuffv1')
+  assert.deepEqual(session.getSnapshot().list, ['kstuff_v1.elf'])
+  session.selectProfile('dev')
+  assert.equal(calls.length, 0)
+  assert.deepEqual(session.getSnapshot().list, ['elfldr.elf', 'ftpsrv.elf'])
+
+  const created = session.addProfile('kstuffv2')
+  assert.equal(created.id, 'kstuffv2')
+  assert.equal(session.getSnapshot().activeProfileId, 'kstuffv2')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].value.AUTOLOAD_PROFILES.length, 3)
+  assert.equal(calls[0].value.LAST_AUTOLOAD_PROFILE, 'kstuffv1')
+  calls[0].resolve(true); await tick()
+
+  session.edit({ list: ['kstuff_v2.elf', '!2000'] })
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].value.AUTOLOAD_PROFILES[2].list, 'kstuff_v2.elf,!2000')
+  calls[1].resolve(true); await tick()
+
+  session.renameProfile('kstuffv2', 'KStuff V2')
+  assert.equal(calls[2].value.AUTOLOAD_PROFILES[2].name, 'KStuff V2')
+  calls[2].resolve(true); await tick()
+
+  session.deleteProfile('dev')
+  assert.deepEqual(calls[3].value.AUTOLOAD_PROFILES.map(p => p.id), ['kstuffv1', 'kstuffv2'])
+  calls[3].resolve(true); await tick()
+})

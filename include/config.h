@@ -38,7 +38,7 @@ enum { CONFIG_INVALID = -2 };
  * KILL_DISC_PLAYER_ON_STARTUP, SCAN_USB_PAYLOADS, AUTO_INSTALL_APP,
  * MULTI_SOURCES_ENABLED, SHOW_DASHBOARD_ICONS, AUTOLOAD_RETURN_TO_DASHBOARD,
  * AUTOLOAD_RETURN_HOME, PAYLOAD_API_ENABLED,
- * and AUTOLOAD_LIST.
+ * AUTOLOAD_LIST, AUTOLOAD_PROFILES, and LAST_AUTOLOAD_PROFILE.
  * Booleans must be JSON booleans; delay is an integer from 0 to 3600 seconds.
  * Returns 0, CONFIG_INVALID for bad input, or -1 for persistence failure.
  * All input is validated first; each file publishes atomically, but a multi-file
@@ -63,5 +63,29 @@ int config_update_list_entry(const char *path, const char *old_key, const char *
 int config_get_favorites_csv(char *out_buf, size_t max_size, int *out_file_exists);
 int config_save_favorites_csv(const char *csv);
 int pldmgr_favorites_update_entry(const char *old_key, const char *new_key);
+
+/* Autoload profiles management */
+#define AUTOLOAD_MAX_PROFILES 16
+#define AUTOLOAD_PROFILE_ID_MAX 64
+#define AUTOLOAD_PROFILE_NAME_MAX 64
+#define AUTOLOAD_LIST_CAPACITY 4096
+
+typedef struct {
+    char id[AUTOLOAD_PROFILE_ID_MAX];
+    char name[AUTOLOAD_PROFILE_NAME_MAX];
+    char list[AUTOLOAD_LIST_CAPACITY];
+} AutoloadProfile;
+
+typedef struct {
+    char last_profile[AUTOLOAD_PROFILE_ID_MAX];
+    AutoloadProfile items[AUTOLOAD_MAX_PROFILES];
+    size_t count;
+    int has_profiles_file;
+} AutoloadProfiles;
+
+int config_load_autoload_profiles(AutoloadProfiles *out);
+int config_save_autoload_profiles(const AutoloadProfiles *profiles);
+int config_set_last_autoload_profile(const char *profile_id);
+int config_update_autoload_profiles_entry(const char *old_key, const char *new_key);
 
 #endif

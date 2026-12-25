@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory(prefix='pldmgr-autoload-') as temp:
             old=subprocess.check_output(['git','show','356a18a:src/autoload.c'],cwd=ROOT,text=True)
             old+='''\nvoid pldmgr_autoload_stop(void) {}
 void pldmgr_autoload_frontend_ready(void) { int total,done; pldmgr_autoload_get_status(&total,&done,0); }
+int pldmgr_autoload_select_profile(const char *id) { (void)id; return -1; }
 void pldmgr_autoload_get_snapshot(AutoloadSnapshot *out) {
     memset(out,0,sizeof(*out));
     pldmgr_autoload_get_status(&out->total,&out->done,out->current);
@@ -37,7 +38,7 @@ void pldmgr_autoload_get_snapshot(AutoloadSnapshot *out) {
             snapshot.write_text(old);source=str(snapshot)
         obj=build/(name+'.o');subprocess.run(flags+extra+['-c',source,'-o',str(obj)],cwd=ROOT,check=True);objects.append(str(obj))
     binary=build/'autoload_tests';subprocess.run(flags+objects+['tests/autoload_driver.c','-Wl,-dead_strip' if sys.platform=='darwin' else '-Wl,--gc-sections','-o',str(binary)],cwd=ROOT,check=True)
-    cases=['counters'] if args.legacy else ['counters','reset','wait','delay','progress','send','snapshot','invalid','concurrency','thread','unicode','allocation','timeout','home']
+    cases=['counters'] if args.legacy else ['counters','reset','wait','delay','progress','send','snapshot','invalid','concurrency','thread','unicode','allocation','timeout','home','profiles']
     for case in cases:
         result=subprocess.run([str(binary),case],cwd=ROOT,text=True,capture_output=True,timeout=15)
         if args.legacy:

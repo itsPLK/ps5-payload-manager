@@ -1,5 +1,5 @@
 export function autoloadPhase(status) {
-  if (['waiting', 'countdown', 'executing', 'done', 'aborted', 'failed', 'disabled'].includes(status.state)) return status.state
+  if (['waiting', 'selecting', 'countdown', 'executing', 'done', 'aborted', 'failed', 'disabled'].includes(status.state)) return status.state
   if (status.current === 'DONE') return 'done'
   if (status.remaining === 0 && status.current) return 'executing'
   return Number.isFinite(status.remaining) && status.remaining >= 0 ? 'countdown' : 'disabled'
