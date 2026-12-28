@@ -1,3 +1,8 @@
+## v0.6.7
+- Rebuilt with latest SDK (FW 14.42 support)
+
+**Full Changelog**: [v0.6.6...v0.6.7](https://github.com/itsPLK/ps5-payload-manager/compare/v0.6.6...v0.6.7)
+
 ## v0.6.6
 
 ### 🛠️ Bug Fixes
