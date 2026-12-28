@@ -17,10 +17,14 @@ parser.add_argument("--legacy", action="store_true")
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix="pldmgr-storage-") as temp:
     build = Path(temp)
-    storage = build / "data"
+    mount = build / "mount"
+    mount.mkdir()
+    storage = mount / "data"
     storage.mkdir()
+    data_alias = build / "console-data"
+    data_alias.symlink_to(mount, target_is_directory=True)
     header = (ROOT / "include/pldmgr.h").read_text()
-    (build / "pldmgr.h").write_text(header.replace("/data/pldmgr", str(storage)))
+    (build / "pldmgr.h").write_text(header.replace("/data/pldmgr", str(data_alias / "data")))
     (build / "assets_cacert_pem.h").write_text("static const unsigned char assets_cacert_pem[] = {0};\nstatic const unsigned int assets_cacert_pem_len = 0;\n")
     flags = shlex.split(os.environ.get("HOST_CC", "clang")) + ["-std=c11", "-D_DEFAULT_SOURCE", "-g", "-O1", "-Wall", "-Wextra", "-ffunction-sections", "-fdata-sections", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-pthread", "-I"+str(build), "-Iinclude", '-DPLDMGR_USB_ROOT_FORMAT="'+str(storage / "usb%d")+'"']
     if args.legacy: flags += ["-DLEGACY_STORAGE"]

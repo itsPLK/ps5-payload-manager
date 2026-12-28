@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "拖放载荷文件以上传",
   "autoload.presets.title": "自动加载预设",
   "autoload.presets.original": "原始序列",
   "autoload.presets.default": "启动默认预设：{{name}}",

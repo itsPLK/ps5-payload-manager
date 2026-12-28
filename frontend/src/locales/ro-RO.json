@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Plasează fișierele payload pentru a le încărca",
   "autoload.presets.title": "Profil de încărcare automată",
   "autoload.presets.original": "Secvența inițială",
   "autoload.presets.default": "Implicit la pornire: {{name}}",

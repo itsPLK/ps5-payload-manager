@@ -148,9 +148,10 @@ const AutoloadView = ({
         slot: itemObj.slot || rawKey,
         filename: itemObj.filename || rawKey,
         displayName,
+        customName: itemObj.custom_name,
         version,
         author,
-        icon,
+        icon: itemObj.custom_icon_url || icon,
         sourceName,
         iconName: itemObj.filename || displayName || 'Payload',
       }
@@ -313,6 +314,7 @@ const AutoloadView = ({
                           version={meta?.version}
                           hideVersion={true}
                           displayName={meta?.displayName}
+                          customName={meta?.customName}
                           className="text-white text-lg md:text-xl leading-snug"
                           stacked={false}
                         />
@@ -388,7 +390,7 @@ const AutoloadView = ({
         </button>
       </div>
 
-      <div className="glass-panel p-4 md:p-5 rounded-ps-3xl border-white/10 flex-1 overflow-hidden flex flex-col min-h-0">
+      <div className="glass-panel p-3 md:p-4 rounded-ps-3xl border-white/10 flex-1 overflow-hidden flex flex-col min-h-0">
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 min-h-0 pb-2">
           <div className="grid grid-cols-1 gap-2.5">
             {autoloadList.map((p, i) => {
@@ -419,6 +421,7 @@ const AutoloadView = ({
                           hideVersion={true}
                           hideIcon={meta?.isDelay}
                           displayName={meta?.displayName}
+                          customName={meta?.customName}
                           className="text-white text-lg md:text-xl leading-snug"
                           stacked={false}
                         />

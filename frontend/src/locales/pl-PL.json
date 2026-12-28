@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Upuść pliki payloadów, aby je przesłać",
   "autoload.presets.title": "Profil automatycznego ładowania",
   "autoload.presets.original": "Pierwotna sekwencja",
   "autoload.presets.default": "Domyślny przy starcie: {{name}}",

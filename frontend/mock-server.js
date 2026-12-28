@@ -2,6 +2,8 @@ import express from 'express';
 import { mutationPolicy } from './mock-policy.js';
 import fs from 'fs';
 import path from 'path';
+import { getBaseName, isSystemPayload } from './src/utils/helpers.js';
+import { slug } from './src/utils/versions.js';
 
 const app = express();
 app.use(mutationPolicy);
@@ -173,21 +175,21 @@ app.post('/manage\\:appearance', express.raw({ type: 'image/png', limit: 48 * 10
   const { slot, name, category, keep_icon } = req.query;
   if (typeof slot !== 'string' || !/^(?:local|repo)\/[^./][^/]*$/.test(slot) || slot.includes('..') ||
       !validAppearanceText(name, 480) || (category !== undefined && !validAppearanceText(category, 192))) {
-    return res.sendStatus(400);
+    return res.status(400).json({ error: 'Invalid payload name, category, or icon' });
   }
-  if (!mockItems.some(item => item.slot === slot)) return res.sendStatus(404);
+  if (!mockItems.some(item => item.slot === slot)) return res.status(404).json({ error: 'Payload slot not found' });
   const png = Buffer.isBuffer(req.body) && req.body.length ? req.body : null;
   if (png && (keep_icon === '1' || png.length < 33 ||
       png.subarray(0, 16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
       !png.readUInt32BE(16) || png.readUInt32BE(16) > 96 || !png.readUInt32BE(20) || png.readUInt32BE(20) > 96)) {
-    return res.sendStatus(400);
+    return res.status(400).json({ error: 'Invalid payload name, category, or icon' });
   }
   const previous = mockAppearances.get(slot);
   const icon = keep_icon === '1' ? previous?.icon : png;
   const assignedCategory = category ?? previous?.category;
   if (name || icon || assignedCategory) mockAppearances.set(slot, { name, icon, category: assignedCategory });
   else mockAppearances.delete(slot);
-  res.send('OK');
+  res.set('X-PLDMGR-Custom-Icon', icon ? '1' : '0').send('OK');
 });
 
 app.get('/autoload_status', (req, res) => {
@@ -360,10 +362,41 @@ app.post('/manage\\:delete', (req, res) => {
   res.send('OK');
 });
 
-app.post('/manage\\:upload', (req, res) => {
-  const filename = req.query.filename;
+function mockUploadSlot(filename) {
+  if (!validAppearanceText(filename, 255) || !/\.(elf|bin)$/i.test(filename) || filename.startsWith('.') ||
+      filename.includes('..') || filename.includes('/') || filename.includes('\\') || isSystemPayload(filename)) return null;
+  return `local/${slug(getBaseName(filename)).slice(0, 100)}`;
+}
+
+app.get('/manage\\:check', (req, res) => {
+  const slot = mockUploadSlot(req.query.filename);
+  if (!slot) return res.sendStatus(400);
+  const existing = mockItems.find(item => item.slot === slot) || null;
+  res.json({ key: slot.split('/')[1], folder_exists: Boolean(existing), existing });
+});
+
+app.post('/manage\\:upload', async (req, res) => {
+  const { filename, mode = 'new' } = req.query;
+  const baseSlot = mockUploadSlot(filename);
+  if (!baseSlot || !['new', 'replace', 'keep_both'].includes(mode)) return res.sendStatus(400);
+  const limit = 512 * 1024 * 1024;
+  if (Number(req.headers['content-length']) > limit) return res.sendStatus(413);
+  let bytes = 0;
+  // Consume the request like the native server. Mock files only exist as session metadata.
+  for await (const chunk of req) bytes += chunk.length;
+  if (!bytes) return res.sendStatus(400);
+  if (bytes > limit) return res.sendStatus(413);
+
+  let slot = baseSlot;
+  const occupied = key => mockItems.some(item => item.slot === key);
+  if (mode === 'new' && occupied(slot)) return res.sendStatus(409);
+  if (mode === 'keep_both') {
+    for (let suffix = 2; occupied(slot); suffix++) slot = `${baseSlot}-${suffix}`;
+  }
+  mockItems = mockItems.filter(item => item.slot !== slot);
+  mockItems.push({ slot, filename, kind: 'local', path: `/data/pldmgr/payloads/${slot}/${filename}` });
   logs.push(`[PLDMGR] Uploaded payload: ${filename}`);
-  res.send('OK');
+  res.set('X-PLDMGR-Slot', slot).send('OK');
 });
 
 app.post('/abort', (req, res) => {

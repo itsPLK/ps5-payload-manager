@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "ペイロードファイルをドロップしてアップロード",
   "autoload.presets.title": "自動読み込みプリセット",
   "autoload.presets.original": "元のシーケンス",
   "autoload.presets.default": "起動時の既定: {{name}}",

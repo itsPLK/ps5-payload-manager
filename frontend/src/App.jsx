@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Globe,
   Package,
+  Upload,
   Heart,
   Menu,
   Terminal,
@@ -54,6 +55,8 @@ import { useHistoryNavigation, getRouteFromHash } from './hooks/useHistoryNaviga
 
 let toastSeq = 0
 
+const payloadIconUrl = (slot, revision) => `/payload_icon?slot=${encodeURIComponent(slot)}&v=${revision}`
+
 function App() {
   const { t } = useTranslation();
   const { getRepoEntry, findRepoEntryById, fetchRemote, clearCache, sources } = useRepository()
@@ -61,6 +64,9 @@ function App() {
   const [selfUpdate, setSelfUpdate] = useState(null)
   const [usbPayloads, setUsbPayloads] = useState([])
   const [uploadConflictModal, setUploadConflictModal] = useState({ show: false, file: null, folderName: '' })
+  const [uploadQueue, setUploadQueue] = useState([])
+  const [uploading, setUploading] = useState(false)
+  const [draggingFiles, setDraggingFiles] = useState(false)
   const [conflictPrompt, setConflictPrompt] = useState(null)
   const [externalLinkUrl, setExternalLinkUrl] = useState(null)
   const [installingPayloadId, setInstallingPayloadId] = useState(null)
@@ -345,13 +351,13 @@ function App() {
   const appAliveRef = useRef(false)
   const refreshPayloads = useCallback(async function retryPayloads(retryCount = 0) {
     setLoadingPayloads(true)
-    const data = await api('/list_payloads')
+    const data = await api('/list_payloads', { cache: 'no-store' })
     if (!appAliveRef.current) return
     if (data?.items || data?.payloads) {
       const revision = Date.now()
       const rawItems = (data.items || []).map(item => item?.has_custom_icon ? {
         ...item,
-        custom_icon_url: `/payload_icon?slot=${encodeURIComponent(item.slot)}&v=${revision}`,
+        custom_icon_url: payloadIconUrl(item.slot, revision),
       } : item)
       setItems(rawItems)
       setSelfUpdate(data.self || null)
@@ -397,9 +403,29 @@ function App() {
   const handleSaveAppearance = async (slot, appearance) => {
     try {
       const response = await savePayloadAppearance(slot, appearance)
-      if (!response.ok) return false
-      const saved = (await refreshPayloads())?.find(item => item?.slot === slot)
-      if (!saved || String(saved.custom_category ?? '').trim() !== appearance.category) return false
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        const status = `${t('app.toasts.save_failed', 'Save failed')} (HTTP ${response.status})`
+        return typeof data?.error === 'string' ? `${status}. ${data.error}` : status
+      }
+
+      const savedIcon = response.headers.get('X-PLDMGR-Custom-Icon')
+      if (savedIcon === '0' || savedIcon === '1') {
+        const hasCustomIcon = savedIcon === '1'
+        const revision = Date.now()
+        setItems(current => current.map(item => item?.slot === slot ? {
+          ...item,
+          custom_name: appearance.name,
+          custom_category: appearance.category,
+          has_custom_icon: hasCustomIcon,
+          custom_icon_url: hasCustomIcon ? payloadIconUrl(slot, revision) : null,
+        } : item))
+      } else {
+        const saved = (await refreshPayloads())?.find(item => item?.slot === slot)
+        if (!saved || (saved.custom_name ?? '') !== appearance.name ||
+          (saved.custom_category ?? '') !== appearance.category ||
+          (appearance.icon !== undefined && Boolean(saved.has_custom_icon) !== Boolean(appearance.icon))) return false
+      }
       setEditingAppearance(current => current === editingAppearance ? null : current)
       return true
     } catch {
@@ -492,41 +518,26 @@ function App() {
     )
   }
 
-  const handleUpload = async (e) => {
-    const input = e.target
-    const file = input.files?.[0]
+  const queueUploads = useCallback(files => {
+    const supported = files.filter(file => /\.(elf|bin)$/i.test(file.name))
+    if (supported.length !== files.length) {
+      addToast(t("app.toasts.unsupported_file", "Unsupported file type. Only .elf and .bin files are allowed."), 'error')
+    }
+    if (supported.length) setUploadQueue(previous => [...previous, ...supported])
+  }, [addToast, t])
+
+  const handleUpload = event => {
+    const input = event.target
+    const files = Array.from(input.files || [])
     input.value = ''
-    if (!file) return
-
-    const ext = file.name.split('.').pop().toLowerCase()
-    if (ext !== 'elf' && ext !== 'bin') {
-      addToast(
-        t("app.toasts.unsupported_file", "Unsupported file type. Only .elf and .bin files are allowed."),
-        "error"
-      )
-      return
-    }
-
-    try {
-      const res = await apiFetch(`/manage:check?filename=${encodeURIComponent(file.name)}`)
-      const data = await res.json()
-      if (data?.existing || data?.file_exists || data?.folder_exists) {
-        setUploadConflictModal({
-          show: true,
-          file,
-          folderName: data.key || data.folder_name || file.name,
-        })
-      } else {
-        performUpload(file, 'new')
-      }
-    } catch {
-      performUpload(file, 'new')
-    }
+    queueUploads(files)
   }
 
-  const performUpload = async (file, mode = 'new') => {
+  const performUpload = useCallback(async (file, mode = 'new') => {
+    setUploading(true)
     setUploadConflictModal({ show: false, file: null, folderName: '' })
-    setDownloadModal({ show: true, name: file.name, progress: 20 })
+    setDownloadModal({ show: true, name: file.name, progress: 20, upload: true })
+    let uploaded = null
     try {
       const res = await mutationFetch(
         `/manage:upload?filename=${encodeURIComponent(file.name)}&mode=${encodeURIComponent(mode)}`,
@@ -537,14 +548,36 @@ function App() {
         }
       )
       if (!res.ok) throw new Error(`${t("app.toasts.upload_failed", "Upload failed")} (${res.status})`)
+      const slot = res.headers.get('X-PLDMGR-Slot')
       setDownloadModal((prev) => ({ ...prev, progress: 100 }))
       addToast(t("app.toasts.payload_uploaded", "{{fileName}} uploaded", { fileName: file.name }))
-      refreshPayloads()
+      const installed = (await refreshPayloads())?.find(item => slot && item?.slot === slot)
+      if (installed) {
+        const { filename } = installed
+        uploaded = { slot, filename, name: parsePayloadName(filename).displayName || filename, uploaded: true }
+      }
     } catch (e) {
       addToast(e.message || t("app.toasts.upload_failed", "Upload failed"), "error")
+    } finally {
+      setDownloadModal({ show: false })
+      if (uploaded) setEditingAppearance(uploaded)
+      setUploading(false)
     }
-    setTimeout(() => setDownloadModal({ show: false }), 800)
-  }
+  }, [addToast, refreshPayloads, t])
+
+  const checkUpload = useCallback(async file => {
+    setUploading(true)
+    try {
+      const res = await apiFetch(`/manage:check?filename=${encodeURIComponent(file.name)}`)
+      const data = await res.json()
+      if (data?.existing || data?.file_exists || data?.folder_exists) {
+        setUploadConflictModal({ show: true, file, folderName: data.key || data.folder_name || file.name })
+        setUploading(false)
+        return
+      }
+    } catch { /* The upload endpoint still enforces the duplicate policy. */ }
+    await performUpload(file)
+  }, [performUpload])
 
   const handleInstall = async (p, sourceId, repoUrl, options = {}) => {
     performInstall(p, sourceId, repoUrl, options)
@@ -731,6 +764,68 @@ function App() {
 
 
 
+  // Autoload owns the view until its active or completed sequence is dismissed.
+  const isAutoloadActive = autoloadStatus && Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0
+  const canDropFiles = !isOffline && !isAutoloadActive
+  const nextUpload = uploadQueue[0]
+  const uploadPaused = !canDropFiles || uploading || loading || downloadModal.show ||
+    uploadConflictModal.show || editingAppearance || confirmModal.show || conflictPrompt || externalLinkUrl || showLogs || autoloadDelayModal
+
+  useEffect(() => {
+    if (!nextUpload || uploadPaused) return
+    const timer = setTimeout(() => {
+      setUploadQueue(queue => queue.slice(1))
+      void checkUpload(nextUpload)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [nextUpload, uploadPaused, checkUpload])
+
+  useEffect(() => {
+    let dragDepth = 0
+    const isFileDrag = event => Array.from(event.dataTransfer?.types || []).includes('Files')
+    const isFileInput = event => event.target?.matches?.('input[type="file"]')
+    const reset = () => {
+      dragDepth = 0
+      setDraggingFiles(false)
+    }
+    const dragEnter = event => {
+      if (!isFileDrag(event)) return
+      dragDepth++
+      if (isFileInput(event)) return
+      event.preventDefault()
+      if (canDropFiles) setDraggingFiles(true)
+    }
+    const dragOver = event => {
+      if (!isFileDrag(event) || isFileInput(event)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = canDropFiles ? 'copy' : 'none'
+    }
+    const dragLeave = () => {
+      if (dragDepth > 0 && --dragDepth === 0) setDraggingFiles(false)
+    }
+    const drop = event => {
+      const files = Array.from(event.dataTransfer?.files || [])
+      reset()
+      if (!files.length || isFileInput(event)) return
+      event.preventDefault()
+      if (canDropFiles) queueUploads(files)
+    }
+    window.addEventListener('dragenter', dragEnter)
+    window.addEventListener('dragover', dragOver)
+    window.addEventListener('dragleave', dragLeave)
+    window.addEventListener('dragend', reset)
+    window.addEventListener('drop', drop)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('dragenter', dragEnter)
+      window.removeEventListener('dragover', dragOver)
+      window.removeEventListener('dragleave', dragLeave)
+      window.removeEventListener('dragend', reset)
+      window.removeEventListener('drop', drop)
+      window.removeEventListener('blur', reset)
+    }
+  }, [canDropFiles, queueUploads])
+
   if (isOffline) {
     return (
       <div className="min-h-screen ps5-bg text-zinc-100 font-ps5 flex flex-col items-center justify-center p-4 text-center">
@@ -742,11 +837,6 @@ function App() {
       </div>
     )
   }
-
-  // Keep overlay active while remaining >= 0, including DONE state.
-  // The overlay is only dismissed when handleFinish() calls /autoload_clear,
-  // which resets remaining to -1 on the backend.
-  const isAutoloadActive = autoloadStatus && Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0;
 
   if (isAutoloadActive) {
     return <AutoloadOverlay autoReturn={config.AUTOLOAD_RETURN_TO_DASHBOARD === true && !(isPS5 && config.AUTOLOAD_RETURN_HOME === true)} status={autoloadStatus} items={items} itemsLoading={loadingPayloads} onCancel={handleAbort} onFinish={handleFinish} isPS5={isPS5} />;
@@ -763,6 +853,15 @@ function App() {
       "min-h-screen min-h-[100dvh] ps5-bg text-zinc-100 font-ps5 flex",
       isPS5 ? "flex-row overflow-hidden" : "flex-col md:flex-row md:overflow-hidden"
     )}>
+      {draggingFiles && !editingAppearance && (
+        <div className="pointer-events-none fixed inset-0 z-[1900] grid place-items-center bg-black/70 p-6">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-sky-300 bg-zinc-900 p-8 text-center shadow-xl">
+            <Upload aria-hidden="true" className="h-9 w-9 text-sky-300" />
+            <p className="text-xl font-bold text-white">{t("storage_hub.drop_payloads", "Drop payload files to upload")}</p>
+            <p className="font-mono text-sm text-zinc-400">.elf · .bin</p>
+          </div>
+        </div>
+      )}
       {/* Toast Container */}
       <div data-toast-container className="fixed top-4 right-4 left-4 md:top-8 md:right-8 md:left-auto md:w-[420px] z-[2000] flex flex-col space-y-3 pointer-events-none max-h-[calc(100vh-2rem)] md:max-h-[calc(100vh-4rem)] overflow-y-auto custom-scrollbar">
         {toasts.map(t => (
@@ -778,7 +877,7 @@ function App() {
           categories={Array.from(dashboardCategories.values())}
           onClose={() => setEditingAppearance(null)} onSave={handleSaveAppearance} />
       })()}
-      <Modal show={downloadModal.show} title={t("app.modals.installing.title", "Installing Payload")} onClose={() => { }}>
+      <Modal show={downloadModal.show} title={downloadModal.upload ? t("app.modals.overwrite.title", "Upload Payload") : t("app.modals.installing.title", "Installing Payload")} onClose={() => { }}>
         <div className="space-y-6">
           <div className="flex justify-between items-end">
             <span className="text-ps-blue font-black uppercase italic tracking-tighter text-2xl">{downloadModal.name}</span>
@@ -928,6 +1027,7 @@ function App() {
             : (isPS5
                 ? "pt-16 px-16 pb-12 flex-1 overflow-y-auto"
                 : "pt-6 px-6 pb-36 md:pt-16 md:px-16 md:pb-12 md:flex-1 md:overflow-y-auto"),
+          view === 'dashboard' && (isPS5 ? "pt-10 px-10 pb-8" : "pt-5 px-5 md:pt-10 md:px-10 md:pb-8"),
           view === 'settings' && "pt-5 md:pt-8"
         )}>
           <ErrorBoundary title={t("app.error.view_error", "View Render Error")} canDismiss>
@@ -1045,7 +1145,7 @@ function App() {
             }
             return (
               <div className={cn(
-                "space-y-8 md:space-y-12 transition-all",
+                "space-y-6 md:space-y-8 transition-all",
                 isFavoriteEditMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-yellow-400/50 bg-yellow-400/5 rounded-ps-2xl" :
                 isManageMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-ps-blue/50 bg-ps-blue/5 rounded-ps-2xl" : ""
               )}>
@@ -1107,7 +1207,7 @@ function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-8 md:space-y-12">
+                  <div className="space-y-6 md:space-y-8">
                     {showFavorites && (
                       <div className="space-y-4">
                         <div className="flex items-center gap-3">
@@ -1120,7 +1220,7 @@ function App() {
                       </div>
                     )}
                     {Array.from(categoryGroups, ([key, group]) => group.items.length > 0 && (
-                      <section key={key} className="space-y-4">
+                      <section key={key} className="space-y-3">
                         <h3 className="break-words text-sm font-bold tracking-widest uppercase text-zinc-300">{group.label}</h3>
                         <div className={gridCols}>{group.items.map(makeCard)}</div>
                       </section>

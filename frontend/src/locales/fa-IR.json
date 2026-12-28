@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "فایل‌های پیلود را برای بارگذاری رها کنید",
   "autoload.presets.title": "پیش‌تنظیم بارگذاری خودکار",
   "autoload.presets.original": "ترتیب اصلی",
   "autoload.presets.default": "پیش‌فرض هنگام راه‌اندازی: {{name}}",

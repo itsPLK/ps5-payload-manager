@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "A feltöltéshez húzd ide a payloadfájlokat",
   "autoload.presets.title": "Automatikus betöltési profil",
   "autoload.presets.original": "Eredeti sorrend",
   "autoload.presets.default": "Indulási alapértelmezés: {{name}}",

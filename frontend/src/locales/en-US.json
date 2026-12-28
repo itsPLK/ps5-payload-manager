@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Drop payload files to upload",
   "autoload.presets.title": "Autoload preset",
   "autoload.presets.original": "Original sequence",
   "autoload.presets.default": "Startup default: {{name}}",

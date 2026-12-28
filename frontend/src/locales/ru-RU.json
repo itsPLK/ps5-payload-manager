@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Перетащите файлы пейлоадов для загрузки",
   "autoload.presets.title": "Профиль автозагрузки",
   "autoload.presets.original": "Исходная последовательность",
   "autoload.presets.default": "Профиль при запуске: {{name}}",

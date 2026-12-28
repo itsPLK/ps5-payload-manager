@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "拖放 Payload 檔案以上傳",
   "autoload.presets.title": "自動載入預設",
   "autoload.presets.original": "原始順序",
   "autoload.presets.default": "啟動預設：{{name}}",

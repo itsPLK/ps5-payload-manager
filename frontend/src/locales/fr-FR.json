@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Déposez les fichiers de payload pour les téléverser",
   "autoload.presets.title": "Profil de chargement automatique",
   "autoload.presets.original": "Séquence d’origine",
   "autoload.presets.default": "Profil au démarrage : {{name}}",

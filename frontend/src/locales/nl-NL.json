@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Sleep payloadbestanden hierheen om ze te uploaden",
   "autoload.presets.title": "Autoload-profiel",
   "autoload.presets.original": "Oorspronkelijke volgorde",
   "autoload.presets.default": "Standaard bij opstarten: {{name}}",

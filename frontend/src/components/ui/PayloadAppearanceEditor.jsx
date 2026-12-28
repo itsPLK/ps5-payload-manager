@@ -46,8 +46,9 @@ export default function PayloadAppearanceEditor({ payload, appearance, categorie
     const trimmed = name.trim()
     const label = category.trim()
     const existing = categories.find(value => value.toLowerCase() === label.toLowerCase())
-    if (!await onSave(payload.slot, { name: trimmed === payload.name ? '' : trimmed, icon, category: existing || label })) {
-      setError(t("app.toasts.save_failed", "Save failed"))
+    const result = await onSave(payload.slot, { name: trimmed === payload.name ? '' : trimmed, icon, category: existing || label })
+    if (result !== true) {
+      setError(result || t("app.toasts.save_failed", "Save failed"))
       setSaving(false)
     }
   }
@@ -56,7 +57,7 @@ export default function PayloadAppearanceEditor({ payload, appearance, categorie
     <Modal show title={t("payload_appearance.edit", "Edit Payload")} onClose={saving ? undefined : onClose} footer={
       <>
         <button type="button" onClick={onClose} disabled={saving} className="flex-1 rounded-xl bg-white/5 px-4 py-3 font-bold hover:bg-white/10 disabled:opacity-50">
-          {t("app.buttons.cancel", "Cancel")}
+          {payload.uploaded ? t("app.buttons.close", "Close") : t("app.buttons.cancel", "Cancel")}
         </button>
         <button type="submit" form={formId} disabled={reading || saving || categoryRequired} className="flex-1 rounded-xl bg-ps-blue px-4 py-3 font-bold text-white hover:bg-ps-blue/80 disabled:opacity-50">
           {t("payload_appearance.save", "Save")}

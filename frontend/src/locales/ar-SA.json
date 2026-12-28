@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "أفلِت ملفات الحمولات لرفعها",
   "autoload.presets.title": "إعداد التحميل التلقائي",
   "autoload.presets.original": "التسلسل الأصلي",
   "autoload.presets.default": "الإعداد الافتراضي عند البدء: {{name}}",

@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Yüklemek için payload dosyalarını bırakın",
   "autoload.presets.title": "Otomatik yükleme profili",
   "autoload.presets.original": "Özgün sıra",
   "autoload.presets.default": "Başlangıç varsayılanı: {{name}}",

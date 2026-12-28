@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "วางไฟล์เพย์โหลดเพื่ออัปโหลด",
   "autoload.presets.title": "โปรไฟล์โหลดอัตโนมัติ",
   "autoload.presets.original": "ลำดับเดิม",
   "autoload.presets.default": "ค่าเริ่มต้นเมื่อเปิด: {{name}}",

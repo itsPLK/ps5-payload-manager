@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Payload-Dateien zum Hochladen ablegen",
   "autoload.presets.title": "Autoload-Profil",
   "autoload.presets.original": "Ursprüngliche Reihenfolge",
   "autoload.presets.default": "Startstandard: {{name}}",

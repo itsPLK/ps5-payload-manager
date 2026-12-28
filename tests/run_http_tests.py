@@ -88,6 +88,7 @@ def lifecycle_tests(port, storage, server):
             response = connection.getresponse()
             data = response.read()
             assert response.status == status, (response.status, data)
+            assert response.getheader("X-PLDMGR-Slot") == ("local/test" if status == 200 else None)
         finally:
             connection.close()
         eventually(lambda: not temporary_uploads(), "Completed upload left its temporary file")
@@ -280,12 +281,19 @@ def security_tests(port, storage, legacy=False):
     assert state()["mutations"] == before["mutations"]
     appearance = "/manage:appearance?slot=local%2Ftest&name="
     marker = {"X-PLDMGR-Request": "1"}
-    assert request("POST", appearance, headers=marker)[0] == 200
+    status, headers, _ = request("POST", appearance, headers=marker)
+    assert status == 200 and headers.get("X-PLDMGR-Custom-Icon") == "0"
     assert request("POST", appearance + "&category=Local%20Tools", headers=marker)[0] == 200
-    assert request("POST", appearance + "&category=" + "a" * 193, headers=marker)[0] == 400
-    assert request("POST", appearance, body=b"\x89PNG\x00", headers=marker)[0] == 200
+    status, headers, body = request("POST", appearance + "&category=" + "a" * 193, headers=marker)
+    assert status == 400 and json.loads(body)["error"] == "Invalid payload name, category, or icon"
+    assert "X-PLDMGR-Custom-Icon" not in headers
+    status, headers, _ = request("POST", appearance, body=b"\x89PNG\x00", headers=marker)
+    assert status == 200 and headers.get("X-PLDMGR-Custom-Icon") == "1"
     assert request("POST", appearance, body=b"a" * (48 * 1024 + 1), headers=marker)[0] == 413
     assert request("POST", "/manage:appearance?slot=local%2Fmissing&name=test", headers=marker)[0] == 404
+    status, headers, body = request("POST", appearance + "storage-full", headers=marker)
+    assert status == 500 and "X-PLDMGR-Custom-Icon" not in headers
+    assert "Could not save the appearance file (storage is full, errno " in json.loads(body)["error"]
     status, headers, body = request("GET", "/payload_icon?slot=local%2Ftest")
     assert status == 200 and headers.get("Content-Type") == "image/png" and headers.get("Cache-Control") == "no-store"
     assert request("GET", "/payload_icon?slot=local%2Fmissing")[0] == 404

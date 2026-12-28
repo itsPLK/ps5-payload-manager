@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "페이로드 파일을 놓아 업로드",
   "autoload.presets.title": "자동 로드 프리셋",
   "autoload.presets.original": "기존 시퀀스",
   "autoload.presets.default": "시작 기본값: {{name}}",

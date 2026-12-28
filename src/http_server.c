@@ -589,17 +589,32 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             if (!appearance && !post->size)
                 return finish_request_error(conn, request, MHD_HTTP_BAD_REQUEST);
             int rc;
+            int has_custom_icon = 0;
             if (appearance) {
                 const char *slot = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "slot");
                 const char *name = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "name");
                 const char *category = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "category");
                 const char *keep = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "keep_icon");
-                rc = slot_set_appearance(slot, name, category, post->data, post->size, keep && !strcmp(keep, "1"));
-                if (rc == -3) {
+                const char *operation = NULL;
+                rc = slot_set_appearance(slot, name, category, post->data, post->size,
+                                         keep && !strcmp(keep, "1"), &has_custom_icon, &operation);
+                if (rc != 0) {
                     request->finished = 1;
-                    return send_request_error(conn, MHD_HTTP_NOT_FOUND, "Payload slot not found");
+                    if (rc == -3)
+                        return send_request_error(conn, MHD_HTTP_NOT_FOUND, "Payload slot not found");
+                    if (rc == -2)
+                        return send_request_error(conn, MHD_HTTP_BAD_REQUEST, "Invalid payload name, category, or icon");
+                    int error = errno;
+                    if (!operation) operation = "save the payload appearance";
+                    const char *reason = "storage error";
+                    if (error == EACCES || error == EPERM) reason = "permission denied";
+                    if (error == ENOSPC) reason = "storage is full";
+                    if (error == EROFS) reason = "storage is read-only";
+                    pldmgr_log("[PLDMGR] Could not %s: %s (%d)\n", operation, strerror(error), error);
+                    char message[160];
+                    snprintf(message, sizeof(message), "Could not %s (%s, errno %d)", operation, reason, error);
+                    return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, message);
                 }
-                if (rc == -2) return finish_request_error(conn, request, MHD_HTTP_BAD_REQUEST);
             } else {
                 rc = request->kind == REQUEST_CONFIG
                     ? config_handle_set_json(post->data) : sources_save(post->data, post->size);
@@ -610,6 +625,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             struct MHD_Response *resp = create_buffer_response(
                 strlen(MSG_OK), (void *)MSG_OK, MHD_RESPMEM_PERSISTENT);
             add_response_header(resp, "Content-Type", "text/plain");
+            if (appearance) add_response_header(resp, "X-PLDMGR-Custom-Icon", has_custom_icon ? "1" : "0");
             return send_response(conn, MHD_HTTP_OK, resp);
         }
 
@@ -638,9 +654,9 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             status->fp = NULL;
             if (!status->total_size && !status->error)
                 status->error = MHD_HTTP_BAD_REQUEST;
+            char out_slot[128] = "";
             if (!status->error) {
                 char msg[256] = "";
-                char out_slot[128];
                 if (payload_mgr_import_to_storage_mode(status->filename, status->temp_path,
                                                       status->mode, "web_upload", "",
                                                       msg, sizeof(msg), out_slot, sizeof(out_slot)) != 0) {
@@ -660,6 +676,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             struct MHD_Response *resp = create_buffer_response(
                 strlen(MSG_OK), (void *)MSG_OK, MHD_RESPMEM_PERSISTENT);
             add_response_header(resp, "Content-Type", "text/plain");
+            add_response_header(resp, "X-PLDMGR-Slot", out_slot);
             return send_response(conn, MHD_HTTP_OK, resp);
         }
     }

@@ -1,4 +1,5 @@
 {
+  "storage_hub.drop_payloads": "Rilascia i file payload per caricarli",
   "autoload.presets.title": "Profilo di caricamento automatico",
   "autoload.presets.original": "Sequenza originale",
   "autoload.presets.default": "Profilo di avvio: {{name}}",

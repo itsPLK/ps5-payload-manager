@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include "pldmgr.h"
 #include "config.h"
@@ -77,11 +78,18 @@ int slot_resolve(const char *key, char *out, size_t size) {
 int slot_local_key(const char *name, char *out, size_t size) {
     snprintf(out, size, "%s", name); return 0;
 }
-int slot_set_appearance(const char *key, const char *name, const char *category, const void *png, size_t size, int keep_icon) {
+int slot_set_appearance(const char *key, const char *name, const char *category, const void *png,
+                        size_t size, int keep_icon, int *has_icon, const char **failed_operation) {
     if (!key || !name) return -2;
     if (strcmp(key, "local/test")) return -3;
+    if (!strcmp(name, "storage-full")) {
+        if (failed_operation) *failed_operation = "save the appearance file";
+        errno = ENOSPC;
+        return -1;
+    }
     if (category && strlen(category) >= SLOT_APPEARANCE_CATEGORY_SIZE) return -2;
     if (size && (!png || keep_icon)) return -2;
+    if (has_icon) *has_icon = size > 0;
     test_mutation_calls++;
     return 0;
 }

@@ -94,9 +94,11 @@ int slot_delete(const char *slot_key);
 /* Display overrides are published together in one file under the slot.
  * Returns 0 on success, -1 on I/O failure, -2 for invalid input, -3 for a
  * missing slot. A zero-byte icon removes it unless keep_icon is set.
- * NULL category keeps the existing value; an empty string clears it. */
+ * NULL category keeps the existing value; an empty string clears it.
+ * On success, has_icon reports whether the saved appearance includes an icon.
+ * On I/O failure, failed_operation identifies the operation and errno its cause. */
 int slot_set_appearance(const char *slot_key, const char *name, const char *category, const void *png,
-                        size_t size, int keep_icon);
+                        size_t size, int keep_icon, int *has_icon, const char **failed_operation);
 /* Reads an optional PNG into a SLOT_APPEARANCE_ICON_LIMIT-byte buffer. */
 size_t slot_read_appearance_icon(const char *slot_key, unsigned char *png);
 
