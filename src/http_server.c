@@ -805,9 +805,11 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             return send_response(conn, MHD_HTTP_BAD_REQUEST, resp);
         }
         int pid = atoi(pid_str);
-        int rc = process_kill(pid);
+        const char *force_str = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "force");
+        int force = (force_str && (strcmp(force_str, "1") == 0 || strcmp(force_str, "true") == 0)) ? 1 : 0;
+        int rc = process_kill(pid, force);
 
-        pldmgr_log("[PLDMGR] Process kill requested for PID %d: %s\n", pid, rc == 0 ? "SUCCESS" : "FAILED");
+        pldmgr_log("[PLDMGR] Process kill%s requested for PID %d: %s\n", force ? " (force)" : "", pid, rc == 0 ? "SUCCESS" : "FAILED");
 
         char json_resp[256];
         snprintf(json_resp, sizeof(json_resp), "{\"ok\":%s,\"message\":\"%s\"}",

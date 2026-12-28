@@ -123,11 +123,14 @@ size_t process_list_json(char *buf, size_t max_size) {
     return jb.pos;
 }
 
-int process_kill(int pid) {
+int process_kill(int pid, int force) {
     if (pid <= 0) return -1; /* Prevent killing kernel or init */
 
     /* Prevent killing our own process */
     if (pid == getpid()) return -1;
+
+    /* Force: skip SIGTERM and the grace period, e.g. for a hung payload */
+    if (force) return kill(pid, SIGKILL) == 0 ? 0 : -1;
 
     if (kill(pid, SIGTERM) != 0) {
         if (errno == ESRCH) return -1;

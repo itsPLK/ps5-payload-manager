@@ -114,13 +114,19 @@ int main(int argc, char **argv) {
     size_t used = process_list_json(output, !strcmp(scenario, "small-output") ? 32 : sizeof(output));
     assert(used ? output[used] == '\0' : output[0] == '\0');
     dead_pid = 0; kills = 0;
-    assert(process_kill(0) == -1 && process_kill(-1) == -1 && process_kill(getpid()) == -1 && kills == 0);
-    assert(process_kill(999999) == 0 && kills == 1);
+    assert(process_kill(0, 0) == -1 && process_kill(-1, 0) == -1 && process_kill(getpid(), 0) == -1 && kills == 0);
+    assert(process_kill(0, 1) == -1 && process_kill(-1, 1) == -1 && process_kill(getpid(), 1) == -1 && kills == 0);
+    assert(process_kill(999999, 0) == 0 && kills == 1);
     if (!strcmp(scenario, "normal")) {
         dead_pid = 0; kills = 0;
-        assert(process_kill(888888) == 0 && kills == 2);
+        assert(process_kill(888888, 0) == 0 && kills == 2);
         dead_pid = 0; kills = 0;
-        assert(process_kill(777777) == -1 && kills == 0);
+        assert(process_kill(777777, 0) == -1 && kills == 0);
+        /* Force sends one signal, SIGKILL: 888888 ignores SIGTERM in this stub. */
+        dead_pid = 0; kills = 0;
+        assert(process_kill(888888, 1) == 0 && kills == 1 && dead_pid == 888888);
+        dead_pid = 0; kills = 0;
+        assert(process_kill(777777, 1) == -1 && kills == 0);
     }
     printf("{\"found\":%d,\"length\":%zu,\"queries\":%d,\"fetches\":%d,\"lookup_queries\":%d,\"lookup_fetches\":%d,\"app_calls\":%d,\"data\":%s}\n",
            (int)found, used, queries, fetches, lookup_queries, lookup_fetches, app_calls, used ? output : "null");
