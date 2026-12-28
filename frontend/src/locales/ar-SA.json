@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "غير مصنّف",
+  "payload_appearance.new_category": "فئة جديدة…",
+  "payload_appearance.category_name": "اسم الفئة",
+  "payload_appearance.manage": "إدارة الحمولات",
+  "payload_appearance.edit": "تعديل الحمولة",
+  "payload_appearance.icon": "الأيقونة",
+  "payload_appearance.save": "حفظ",
+  "payload_appearance.reset": "استعادة الإعدادات الافتراضية",
+  "payload_appearance.invalid_icon": "اختر صورة PNG أو JPEG صالحة لا يزيد حجمها عن 5 ميغابايت.",
   "app.toasts.self_update_downloaded": "تم تنزيل التحديث — سيُطبّق عند التشغيل التالي",
   "app.toasts.sequence_aborted": "إلغاء التسلسل",
   "app.toasts.launch_failed": "فشل التشغيل",

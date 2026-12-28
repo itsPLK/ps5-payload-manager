@@ -21,6 +21,11 @@
 #include "autoload.h"
 #include "utils.h"
 
+#define APPEARANCE_FILE "/.appearance"
+#define APPEARANCE_HEADER_SIZE (SLOT_APPEARANCE_NAME_SIZE + 1 + SLOT_APPEARANCE_CATEGORY_SIZE)
+
+static int open_without_symlinks(const char *path);
+
 static int is_supported_ext(const char *name) {
     const char *ext = strrchr(name, '.');
     if (!ext) return 0;
@@ -268,6 +273,15 @@ int slot_commit_file(const char *base_key, const char *source, const char *mode,
     snprintf(meta->slot_key, sizeof(meta->slot_key), "%s", key);
     snprintf(meta->slot_dir, sizeof(meta->slot_dir), "%s", target);
     snprintf(meta->payload_path, sizeof(meta->payload_path), "%s/%s", target, meta->filename);
+    /* A replacement keeps the appearance of the same installed slot. */
+    char appearance[672], staged_appearance[832];
+    snprintf(appearance, sizeof(appearance), "%s" APPEARANCE_FILE, target);
+    if (!lstat(appearance, &st)) {
+        snprintf(staged_appearance, sizeof(staged_appearance), "%s" APPEARANCE_FILE, prepared);
+        if (S_ISREG(st.st_mode) && st.st_size > 0 &&
+            st.st_size <= APPEARANCE_HEADER_SIZE + SLOT_APPEARANCE_ICON_LIMIT &&
+            storage_copy(appearance, staged_appearance)) goto done;
+    } else if (errno != ENOENT) goto done;
     if (slot_write_meta(prepared, meta) || storage_sync_dir(prepared)) goto done;
     const char *leaf = strchr(key, '/')+1;
     if (storage_write(journal, leaf, strlen(leaf)) || storage_sync_dir(txn) || storage_sync_dir(parent)) goto done;
@@ -672,6 +686,51 @@ static void warn_unreadable_slot(const char *slot_dir, int err) {
                slot_dir, strerror(err));
 }
 
+/* A name line, an optional tab-prefixed category line, and optional PNG bytes.
+ * Older records go directly from the name to the PNG, whose first byte is 0x89. */
+static int read_appearance(const char *dir, char *name, char *category, unsigned char *png) {
+    char path[672];
+    snprintf(path, sizeof(path), "%s" APPEARANCE_FILE, dir);
+    int fd = open_without_symlinks(path);
+    if (fd < 0) return errno == ENOENT ? 0 : -1;
+
+    char header[APPEARANCE_HEADER_SIZE];
+    struct stat st;
+    ssize_t count = pread(fd, header, sizeof(header), 0);
+    const char *newline = count > 0 ? memchr(header, '\n', (size_t)count) : NULL;
+    int size = -1;
+    if (!newline) goto done;
+    size_t name_length = (size_t)(newline - header);
+    if (name_length >= SLOT_APPEARANCE_NAME_SIZE || memchr(header, '\0', name_length)) goto done;
+
+    size_t offset = name_length + 1, category_length = 0;
+    const char *category_start = header + offset;
+    if (offset < (size_t)count && header[offset] == '\t') {
+        category_start++;
+        const char *end = memchr(category_start, '\n', (size_t)count - offset - 1);
+        if (!end) goto done;
+        category_length = (size_t)(end - category_start);
+        if (category_length >= SLOT_APPEARANCE_CATEGORY_SIZE || memchr(category_start, '\0', category_length)) goto done;
+        offset = (size_t)(end - header) + 1;
+    }
+    if (fstat(fd, &st)) goto done;
+    off_t bytes = st.st_size - (off_t)offset;
+    if (bytes < 0 || bytes > SLOT_APPEARANCE_ICON_LIMIT ||
+        (png && bytes && pread(fd, png, (size_t)bytes, (off_t)offset) != bytes)) goto done;
+    size = (int)bytes;
+    if (name) {
+        memcpy(name, header, name_length);
+        name[name_length] = '\0';
+    }
+    if (category) {
+        memcpy(category, category_start, category_length);
+        category[category_length] = '\0';
+    }
+done:
+    close(fd);
+    return size;
+}
+
 static int scan_slot_subdir(const char *parent_dir, SlotMeta **out_slots, size_t *out_count, size_t *capacity) {
     DIR *d = opendir(parent_dir);
     if (!d) return errno == ENOENT ? 0 : -1;
@@ -698,6 +757,7 @@ static int scan_slot_subdir(const char *parent_dir, SlotMeta **out_slots, size_t
             continue;
         }
         if (meta.payload_path[0] != '\0') {
+            meta.has_custom_icon = read_appearance(sub_path, meta.custom_name, meta.custom_category, NULL) > 0;
             SlotMeta *tmp = collection_reserve(*out_slots, capacity, *out_count + 1, sizeof(SlotMeta));
             if (!tmp) { closedir(d); return -1; }
             *out_slots = tmp;
@@ -782,12 +842,15 @@ static int open_without_symlinks(const char *path) {
     while (part) {
         char *next = strtok_r(NULL, "/", &state);
         int child = openat(fd, part, O_RDONLY | O_NOFOLLOW | (next ? O_DIRECTORY : O_NONBLOCK));
+        int saved = errno;
         int close_failed = close(fd);
+        if (child < 0) errno = saved;
         if (child < 0 || close_failed) { if (child >= 0) close(child); return -1; }
         fd = child; part = next;
     }
     struct stat st;
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) { close(fd); return -1; }
+    if (fstat(fd, &st)) { int saved = errno; close(fd); errno = saved; return -1; }
+    if (!S_ISREG(st.st_mode) || st.st_size <= 0) { close(fd); errno = EINVAL; return -1; }
     return fd;
 }
 
@@ -1284,4 +1347,83 @@ int slot_delete(const char *slot_key) {
     int rc = slot_delete_unlocked(slot_key);
     storage_unlock();
     return rc;
+}
+
+static int appearance_png_valid(const unsigned char *png, size_t size) {
+    /* PNG signature and the length/type of its first chunk (IHDR). The width
+     * and height must each fit in one byte and in the editor's 96px limit. */
+    static const unsigned char header[] = {137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+    return png && size >= 33 && !memcmp(png, header, sizeof(header)) &&
+           !png[16] && !png[17] && !png[18] && png[19] && png[19] <= 96 &&
+           !png[20] && !png[21] && !png[22] && png[23] && png[23] <= 96;
+}
+
+static int appearance_text_valid(const char *text, size_t capacity) {
+    if (!text || strlen(text) >= capacity) return 0;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+        if (*p < 32 || *p == 127) return 0;
+    return 1;
+}
+
+int slot_set_appearance(const char *slot_key, const char *name, const char *category, const void *png,
+                        size_t size, int keep_icon) {
+    if (!storage_key_valid(slot_key) || !appearance_text_valid(name, SLOT_APPEARANCE_NAME_SIZE) ||
+        (category && !appearance_text_valid(category, SLOT_APPEARANCE_CATEGORY_SIZE)) ||
+        size > SLOT_APPEARANCE_ICON_LIMIT || (size && (keep_icon || !appearance_png_valid(png, size)))) return -2;
+
+    if (storage_lock()) return -1;
+    int result = -1;
+    unsigned char *record = NULL;
+    if (storage_recovery_required && slot_storage_recover_impl(0)) goto done;
+    char dir[640], path[672], resolved[PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s/%s", PAYLOADS_STORAGE_DIR, slot_key);
+    SlotMeta meta;
+    if (!realpath(dir, resolved)) { if (errno == ENOENT) result = -3; goto done; }
+    if (strcmp(dir, resolved) || slot_read_meta_unlocked(dir, &meta) ||
+        !meta.payload_path[0] || access(meta.payload_path, F_OK) || is_pldmgr_name(meta.filename)) {
+        result = -3;
+        goto done;
+    }
+    snprintf(path, sizeof(path), "%s" APPEARANCE_FILE, dir);
+    record = malloc(APPEARANCE_HEADER_SIZE + (keep_icon ? SLOT_APPEARANCE_ICON_LIMIT : size));
+    if (!record) goto done;
+    char saved_category[SLOT_APPEARANCE_CATEGORY_SIZE] = "";
+    if (keep_icon || !category) {
+        int saved_size = read_appearance(dir, NULL, category ? NULL : saved_category,
+                                         keep_icon ? record + APPEARANCE_HEADER_SIZE : NULL);
+        if (saved_size < 0) goto done;
+        if (keep_icon) size = (size_t)saved_size;
+    }
+    if (!category) category = saved_category;
+    size_t offset = strlen(name) + 1;
+    memcpy(record, name, offset - 1);
+    record[offset - 1] = '\n';
+    if (*category) {
+        record[offset++] = '\t';
+        size_t length = strlen(category);
+        memcpy(record + offset, category, length);
+        offset += length;
+        record[offset++] = '\n';
+    }
+    if (size && keep_icon) memmove(record + offset, record + APPEARANCE_HEADER_SIZE, size);
+    else if (size) memcpy(record + offset, png, size);
+    if (offset == 1 && !size) {
+        if (!unlink(path)) { storage_sync_dir(dir); result = 0; }
+        else if (errno == ENOENT) result = 0;
+    } else {
+        result = write_file_text(path, (const char *)record, offset + size);
+    }
+done:
+    free(record);
+    storage_unlock();
+    return result;
+}
+
+size_t slot_read_appearance_icon(const char *slot_key, unsigned char *png) {
+    if (!png || !storage_key_valid(slot_key) || storage_lock()) return 0;
+    char dir[640];
+    snprintf(dir, sizeof(dir), "%s/%s", PAYLOADS_STORAGE_DIR, slot_key);
+    int size = read_appearance(dir, NULL, NULL, png);
+    storage_unlock();
+    return size > 0 && appearance_png_valid(png, (size_t)size) ? (size_t)size : 0;
 }

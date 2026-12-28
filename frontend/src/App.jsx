@@ -13,7 +13,7 @@ import {
   Terminal,
   X,
   Star,
-  Trash2
+  Pencil
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -24,15 +24,17 @@ import { apiFetch, mutationFetch, saveConfigOnExit } from './utils/mutationReque
 import { useRepository } from './contexts/RepositoryContext'
 
 // Utilities
-import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag } from './utils/helpers'
+import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag, cleanDisplayName } from './utils/helpers'
 import { slug } from './utils/versions'
 import { resolveSourceDisplayName, isOfficialSource } from './utils/payloadStatus'
+import { savePayloadAppearance } from './utils/payloadAppearance'
 
 // UI Components
 import Toast from './components/ui/Toast'
 import Modal from './components/ui/Modal'
 import NavButton from './components/ui/NavButton'
 import PayloadButton from './components/ui/PayloadButton'
+import PayloadAppearanceEditor from './components/ui/PayloadAppearanceEditor'
 import PayloadIcon from './components/ui/PayloadIcon'
 import PayloadName from './components/ui/PayloadName'
 import LogoIcon from './components/ui/LogoIcon'
@@ -73,6 +75,7 @@ function App() {
   })
   const [isFavoriteEditMode, setIsFavoriteEditMode] = useState(false)
   const [isManageMode, setIsManageMode] = useState(false)
+  const [editingAppearance, setEditingAppearance] = useState(null)
   const [selectedPayload, setSelectedPayload] = useState(() => {
     if (typeof window !== 'undefined' && window.location?.hash) {
       const route = getRouteFromHash(window.location.hash)
@@ -150,6 +153,8 @@ function App() {
     setConflictPrompt,
     externalLinkUrl,
     setExternalLinkUrl,
+    editingAppearance,
+    setEditingAppearance,
   })
   const [favoritePayloads, setFavoritePayloads] = useState(() => {
     try {
@@ -252,9 +257,7 @@ function App() {
       if (!response.ok) return null
       if (options.method === 'POST') return response.text()
       try {
-        const text = await response.text()
-        if (text.toLowerCase().includes('<!doctype')) return null
-        return JSON.parse(text)
+        return await response.json()
       } catch { return null }
     } catch { return null }
   }, [])
@@ -294,6 +297,9 @@ function App() {
         source_url: it.source_url,
         source_name: it.source_name,
         name: it.name,
+        custom_name: it.custom_name,
+        custom_category: typeof it.custom_category === 'string' ? it.custom_category.trim() : '',
+        custom_icon_url: it.custom_icon_url,
         version: it.version,
         isUsb: false,
       }))
@@ -325,6 +331,14 @@ function App() {
     return list
   }, [items, usbPayloads])
 
+  const dashboardCategories = useMemo(() => {
+    const labels = new Map()
+    for (const { custom_category: label } of dashboardItems) {
+      if (label && !labels.has(label.toLowerCase())) labels.set(label.toLowerCase(), label)
+    }
+    return new Map([...labels].sort((a, b) => a[1].localeCompare(b[1])))
+  }, [dashboardItems])
+
   const payloadRetryRef = useRef(null)
   const appAliveRef = useRef(false)
   const refreshPayloads = useCallback(async function retryPayloads(retryCount = 0) {
@@ -332,7 +346,11 @@ function App() {
     const data = await api('/list_payloads')
     if (!appAliveRef.current) return
     if (data?.items || data?.payloads) {
-      const rawItems = data.items || []
+      const revision = Date.now()
+      const rawItems = (data.items || []).map(item => item?.has_custom_icon ? {
+        ...item,
+        custom_icon_url: `/payload_icon?slot=${encodeURIComponent(item.slot)}&v=${revision}`,
+      } : item)
       setItems(rawItems)
       setSelfUpdate(data.self || null)
 
@@ -362,6 +380,7 @@ function App() {
       }
 
       setLoadingPayloads(false)
+      return rawItems
     } else if (retryCount < 5) {
       clearTimeout(payloadRetryRef.current)
       payloadRetryRef.current = setTimeout(() => retryPayloads(retryCount + 1), 1000)
@@ -372,6 +391,19 @@ function App() {
       setLoadingPayloads(false)
     }
   }, [api, persistFavorites, replaceFavorites])
+
+  const handleSaveAppearance = async (slot, appearance) => {
+    try {
+      const response = await savePayloadAppearance(slot, appearance)
+      if (!response.ok) return false
+      const saved = (await refreshPayloads())?.find(item => item?.slot === slot)
+      if (!saved || String(saved.custom_category ?? '').trim() !== appearance.category) return false
+      setEditingAppearance(current => current === editingAppearance ? null : current)
+      return true
+    } catch {
+      return false
+    }
+  }
 
   const refreshHistory = useCallback(async () => {
     const data = await api('/history_list')
@@ -716,6 +748,13 @@ function App() {
       </div>
 
       {/* Modals */}
+      {editingAppearance && (() => {
+        const installed = dashboardItems.find(item => item.slot === editingAppearance.slot)
+        return <PayloadAppearanceEditor key={editingAppearance.slot} payload={editingAppearance}
+          appearance={{ name: installed?.custom_name, icon: installed?.custom_icon_url, category: installed?.custom_category }}
+          categories={Array.from(dashboardCategories.values())}
+          onClose={() => setEditingAppearance(null)} onSave={handleSaveAppearance} />
+      })()}
       <Modal show={downloadModal.show} title={t("app.modals.installing.title", "Installing Payload")} onClose={() => { }}>
         <div className="space-y-6">
           <div className="flex justify-between items-end">
@@ -871,11 +910,16 @@ function App() {
               .map(k => itemMap.get(k))
               .filter(Boolean)
             const activeFavoriteKeys = new Set(activeFavoriteItems.map(d => d.key))
-            const unfavorited = dashboardItems.filter(d => !activeFavoriteKeys.has(d.key))
-            
-            // Extract translations to variables for i18next-parser compatibility
-            const txtFavorites = t("app.dashboard.favorites", "Favorites")
-            const txtOthers = t("app.dashboard.others", "Others")
+            const showFavorites = !isManageMode && activeFavoriteItems.length > 0
+            const categoryGroups = new Map(Array.from(dashboardCategories, ([key, label]) =>
+              [`category:${key}`, { label, items: [] }]))
+            categoryGroups.set('uncategorized', { label: t("payload_appearance.uncategorized", "Uncategorized"), items: [] })
+            categoryGroups.set('usb', { label: t("storage_hub.usb_storage_title", "USB Storage"), items: [] })
+            for (const item of dashboardItems) {
+              if (isFavoriteEditMode && activeFavoriteKeys.has(item.key)) continue
+              const categoryKey = item.isUsb ? 'usb' : item.custom_category ? `category:${item.custom_category.toLowerCase()}` : 'uncategorized'
+              categoryGroups.get(categoryKey).items.push(item)
+            }
 
             const gridCols = cn(
               "grid gap-4 md:gap-6 transition-all",
@@ -927,6 +971,8 @@ function App() {
 
               const pathProp = itemObj.isUsb ? itemObj.path : (itemObj.path || itemObj.filename || itemObj.slot || '')
               const slotOrKey = itemObj.slot || itemObj.key || itemObj.path || ''
+              const customName = itemObj.custom_name
+              const shownIcon = itemObj.custom_icon_url || icon
               const favIndex = favoritePayloads.indexOf(itemObj.key)
               const isFavorite = favIndex !== -1
 
@@ -936,24 +982,27 @@ function App() {
                   path={pathProp}
                   itemKey={itemObj.key}
                   onClick={() => {
-                    if (isManageMode) {
-                      if (!isUsb) handleDelete(itemObj.slot || slotOrKey, displayName)
-                      return
-                    }
                     if (isFavoriteEditMode) toggleFavorite(itemObj.key)
                     else loadPayload(itemObj.isUsb ? itemObj.path : (itemObj.slot || slotOrKey), {
-                      name: displayName, path: pathProp, version, icon,
+                      name: customName || displayName, customName, path: pathProp, version, icon: shownIcon,
                       sourceName,
                     })
                   }}
-                  onDelete={() => handleDelete(itemObj.slot || slotOrKey, displayName)}
+                  onDelete={() => handleDelete(itemObj.slot || slotOrKey, customName || displayName)}
+                  onEdit={itemObj.slot ? () => setEditingAppearance({
+                    slot: itemObj.slot,
+                    name: cleanDisplayName(displayName, version || parsePayloadName(pathProp).version),
+                    icon,
+                    filename: itemObj.filename,
+                  }) : undefined}
                   isLoading={loading && activeLoadingPayload?.key === (itemObj.isUsb ? itemObj.path : (itemObj.slot || slotOrKey))}
                   sourceName={sourceName}
                   version={version}
-                  icon={icon}
+                  icon={shownIcon}
                   showIcon={config.SHOW_DASHBOARD_ICONS !== false}
                   author={author}
                   displayName={displayName}
+                  customName={customName}
                   isFavorite={isFavorite}
                   isLaunched={launchHistory.includes(itemObj.key) || launchHistory.includes(itemObj.path)}
                   isEditMode={isFavoriteEditMode}
@@ -968,17 +1017,17 @@ function App() {
               <div className={cn(
                 "space-y-8 md:space-y-12 transition-all",
                 isFavoriteEditMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-yellow-400/50 bg-yellow-400/5 rounded-ps-2xl" :
-                isManageMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-red-500/50 bg-red-500/5 rounded-ps-2xl" : ""
+                isManageMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-ps-blue/50 bg-ps-blue/5 rounded-ps-2xl" : ""
               )}>
                 <div className="flex items-center justify-between">
                   <h2 className={cn(
                     "text-4xl font-extrabold tracking-tight",
-                    isFavoriteEditMode ? "text-yellow-400" : isManageMode ? "text-red-500" : "text-white"
+                    isFavoriteEditMode ? "text-yellow-400" : "text-white"
                   )}>
                     {isFavoriteEditMode ? (
                       t("app.dashboard.editFavorites", "Edit Favorites")
                     ) : isManageMode ? (
-                      t("app.dashboard.removePayload", "Remove Payload")
+                      t("payload_appearance.manage", "Manage Payloads")
                     ) : (
                       <>{t("app.dashboard.title_1", "Launch")} <span className="text-ps-blue">{t("app.dashboard.title_2", "Payload")}</span></>
                     )}
@@ -988,11 +1037,12 @@ function App() {
                       onClick={() => { setIsManageMode(!isManageMode); setIsFavoriteEditMode(false); }}
                       className={cn(
                         "p-3 rounded-full transition-colors flex items-center justify-center",
-                        isManageMode ? "bg-red-600/20 text-red-500" : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
+                        isManageMode ? "bg-ps-blue/20 text-ps-blue" : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
                       )}
-                      title={t("app.dashboard.removePayload", "Remove Payload")}
+                      title={t("payload_appearance.manage", "Manage Payloads")}
+                      aria-pressed={isManageMode}
                     >
-                      <Trash2 className={cn("w-6 h-6", isManageMode && "text-red-500")} />
+                      <Pencil className="w-6 h-6" />
                     </button>
                     <button
                       onClick={() => { setIsFavoriteEditMode(!isFavoriteEditMode); setIsManageMode(false); }}
@@ -1028,28 +1078,23 @@ function App() {
                   </div>
                 ) : (
                   <div className="space-y-8 md:space-y-12">
-                    {activeFavoriteItems.length > 0 && (
+                    {showFavorites && (
                       <div className="space-y-4">
                         <div className="flex items-center gap-3">
                           <Star className="w-5 h-5 text-yellow-400 fill-yellow-400" />
-                          <span className="text-sm font-bold tracking-widest uppercase text-yellow-400">{txtFavorites}</span>
+                          <h3 className="text-sm font-bold tracking-widest uppercase text-yellow-400">{t("app.dashboard.favorites", "Favorites")}</h3>
                         </div>
                         <div className={gridCols}>
                           {activeFavoriteItems.map(makeCard)}
                         </div>
-                        <div className="border-t border-white/5 pt-8">
-                          <p className="text-sm font-bold tracking-widest uppercase text-zinc-500 mb-4">{txtOthers}</p>
-                          <div className={gridCols}>
-                            {unfavorited.map(makeCard)}
-                          </div>
-                        </div>
                       </div>
                     )}
-                    {activeFavoriteItems.length === 0 && (
-                      <div className={gridCols}>
-                        {dashboardItems.map(makeCard)}
-                      </div>
-                    )}
+                    {Array.from(categoryGroups, ([key, group]) => group.items.length > 0 && (
+                      <section key={key} className="space-y-4">
+                        <h3 className="break-words text-sm font-bold tracking-widest uppercase text-zinc-300">{group.label}</h3>
+                        <div className={gridCols}>{group.items.map(makeCard)}</div>
+                      </section>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1064,6 +1109,7 @@ function App() {
               payloadMeta={payloadMeta}
               onInstall={handleInstall}
               onDelete={handleDelete}
+              onEditAppearance={setEditingAppearance}
               onUpload={handleUpload}
               onImportFromUsb={handleImportFromUsb}
               config={config}
@@ -1158,6 +1204,7 @@ function App() {
               <PayloadName
                 path={activeLoadingPayload?.path}
                 displayName={activeLoadingPayload?.name || t("app.loading.title", "Launching...")}
+                customName={activeLoadingPayload?.customName}
                 version={activeLoadingPayload?.version}
                 hideVersion hideIcon centered
                 className="text-white text-2xl md:text-4xl leading-snug"

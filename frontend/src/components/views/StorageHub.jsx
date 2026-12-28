@@ -18,6 +18,7 @@ const StorageHub = ({
   payloads = [],
   onInstall,
   onDelete,
+  onEditAppearance,
   onUpload,
   onImportFromUsb,
   config,
@@ -260,6 +261,7 @@ const StorageHub = ({
           isUpdate={resolvedPayloadData.isUpdate}
           isInstalling={isDetailInstalling}
           onDelete={onDelete}
+          onEditAppearance={onEditAppearance}
           externalLinkUrl={externalLinkUrl}
           setExternalLinkUrl={setExternalLinkUrl}
           onClose={handleCloseDetail}

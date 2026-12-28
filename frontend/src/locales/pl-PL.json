@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "Bez kategorii",
+  "payload_appearance.new_category": "Nowa kategoria…",
+  "payload_appearance.category_name": "Nazwa kategorii",
+  "payload_appearance.manage": "Zarządzaj payloadami",
+  "payload_appearance.edit": "Edytuj payload",
+  "payload_appearance.icon": "Ikona",
+  "payload_appearance.save": "Zapisz",
+  "payload_appearance.reset": "Przywróć ustawienia domyślne",
+  "payload_appearance.invalid_icon": "Wybierz prawidłowy obraz PNG lub JPEG o rozmiarze do 5 MB.",
   "app.toasts.self_update_downloaded": "Pobrano aktualizację — zostanie zastosowana przy następnym uruchomieniu",
   "app.toasts.sequence_aborted": "Sekwencja przerwana",
   "app.toasts.launch_failed": "Uruchomienie nie powiodło się",

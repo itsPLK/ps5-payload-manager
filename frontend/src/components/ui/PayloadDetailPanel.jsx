@@ -8,6 +8,7 @@ import {
   CircleUser,
   ExternalLink,
   FileText,
+  Pencil,
   Trash2,
   Globe,
 } from 'lucide-react';
@@ -75,6 +76,7 @@ const PayloadDetailPanel = ({
   onClose,
   onInstall,
   onDelete,
+  onEditAppearance,
   statusInfo,
   isInstalled,
   isUpdate,
@@ -95,8 +97,12 @@ const PayloadDetailPanel = ({
   const setLinkModalUrl = propSetExternalLinkUrl || setLocalLinkUrl;
 
   const repoUrl = getRepoUrl(payload);
-  const installedSlot = statusInfo?.installedSlot?.slot;
+  const installed = statusInfo?.installedSlot;
+  const installedSlot = installed?.slot;
   const canRemove = Boolean(isInstalled && installedSlot && onDelete);
+  const defaultName = payload?.name || payload?.filename || '';
+  const displayName = (canRemove && installed.custom_name) || defaultName;
+  const editLabel = t("payload_appearance.edit", "Edit Payload");
 
   const handleMarkdownClick = (e) => {
     const link = e.target.closest('a');
@@ -178,7 +184,7 @@ const PayloadDetailPanel = ({
         {/* Left: Big Icon */}
         <div className="shrink-0 self-start">
           <PayloadIcon
-            icon={payload.icon}
+            icon={(canRemove && installed.custom_icon_url) || payload.icon}
             name={payload.filename}
             className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 text-3xl sm:text-4xl shadow-2xl"
           />
@@ -189,7 +195,7 @@ const PayloadDetailPanel = ({
           {/* Title + Version pill */}
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-white tracking-tight break-words">
-              {payload.name || payload.filename}
+              {displayName}
             </h1>
             {payload.version && (
               <span className="px-2.5 py-1 rounded-lg bg-ps-blue/15 text-ps-blue border border-ps-blue/30 font-extrabold text-xs sm:text-sm tracking-wider uppercase shrink-0">
@@ -342,12 +348,21 @@ const PayloadDetailPanel = ({
             );
           })()}
           {canRemove && (
-            <button type="button" disabled={isInstalling}
-              onClick={() => onDelete(installedSlot, payload.name || payload.filename)}
-              className="w-full sm:w-auto inline-flex items-center justify-center space-x-2.5 px-7 py-3.5 rounded-2xl font-extrabold text-base transition-colors bg-red-600/10 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 disabled:opacity-50 disabled:pointer-events-none">
-              <Trash2 className="w-5 h-5 shrink-0" />
-              <span>{t("app.dashboard.removePayload", "Remove Payload")}</span>
-            </button>
+            <div className="flex gap-2">
+              {onEditAppearance && (
+                <button type="button" disabled={isInstalling} title={editLabel} aria-label={editLabel}
+                  onClick={() => onEditAppearance({ slot: installedSlot, name: defaultName, icon: payload.icon, filename: payload.filename })}
+                  className="shrink-0 rounded-2xl border border-white/10 bg-white/5 px-4 text-zinc-300 hover:bg-ps-blue/20 hover:text-white disabled:opacity-50">
+                  <Pencil className="w-5 h-5" />
+                </button>
+              )}
+              <button type="button" disabled={isInstalling}
+                onClick={() => onDelete(installedSlot, displayName)}
+                className="flex-1 inline-flex items-center justify-center space-x-2.5 px-5 py-3.5 rounded-2xl font-extrabold text-base transition-colors bg-red-600/10 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 disabled:opacity-50 disabled:pointer-events-none">
+                <Trash2 className="w-5 h-5 shrink-0" />
+                <span>{t("app.dashboard.removePayload", "Remove Payload")}</span>
+              </button>
+            </div>
           )}
         </div>
       </div>

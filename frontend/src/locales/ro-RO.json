@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "Fără categorie",
+  "payload_appearance.new_category": "Categorie nouă…",
+  "payload_appearance.category_name": "Numele categoriei",
+  "payload_appearance.manage": "Gestionează payload-urile",
+  "payload_appearance.edit": "Editează payload-ul",
+  "payload_appearance.icon": "Pictogramă",
+  "payload_appearance.save": "Salvează",
+  "payload_appearance.reset": "Restabilește valorile implicite",
+  "payload_appearance.invalid_icon": "Alege o imagine PNG sau JPEG validă de maximum 5 MB.",
   "app.toasts.sequence_aborted": "Secvență întreruptă",
   "app.toasts.launch_failed": "Lansare eșuată",
   "app.toasts.payload_launched": "{{name}} a fost lansat",

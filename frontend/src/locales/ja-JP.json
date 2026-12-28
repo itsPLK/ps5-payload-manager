@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "未分類",
+  "payload_appearance.new_category": "新しいカテゴリ…",
+  "payload_appearance.category_name": "カテゴリ名",
+  "payload_appearance.manage": "ペイロードを管理",
+  "payload_appearance.edit": "ペイロードを編集",
+  "payload_appearance.icon": "アイコン",
+  "payload_appearance.save": "保存",
+  "payload_appearance.reset": "既定に戻す",
+  "payload_appearance.invalid_icon": "5 MB 以下の有効な PNG または JPEG 画像を選択してください。",
   "app.toasts.self_update_downloaded": "アップデートをダウンロードしました。次回起動時に適用されます",
   "app.toasts.sequence_aborted": "シーケンスが中断されました",
   "app.toasts.launch_failed": "起動に失敗しました",

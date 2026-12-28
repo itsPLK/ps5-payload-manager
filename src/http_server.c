@@ -77,7 +77,7 @@ static int api_route(const char *url) {
 static int is_mutation_route(const char *url) {
     int api = api_route(url);
     if (api != NOT_API) return api >= 0 && api_routes[api].post;
-    const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SHUTDOWN,
+    const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SET_APPEARANCE, ROUTE_SHUTDOWN,
         ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_REPO_REFRESH,
         ROUTE_REPO_INSTALL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
         ROUTE_SOURCES_REMOVE, ROUTE_REPO_CACHE_CLEAR, ROUTE_USB_MOVE_PERFORM, ROUTE_PROCESS_KILL };
@@ -270,7 +270,7 @@ struct UploadStatus {
     char mode[32];
 };
 
-enum RequestKind { REQUEST_CONFIG, REQUEST_SOURCES, REQUEST_UPLOAD, REQUEST_ACTION };
+enum RequestKind { REQUEST_CONFIG, REQUEST_SOURCES, REQUEST_APPEARANCE, REQUEST_UPLOAD, REQUEST_ACTION };
 
 struct RequestContext {
     enum RequestKind kind;
@@ -326,10 +326,10 @@ static unsigned int check_body_length(struct MHD_Connection *conn, size_t limit)
     return length > limit ? MHD_HTTP_CONTENT_TOO_LARGE : 0;
 }
 
-static void append_post_data(struct PostStatus *post, const char *data, size_t size) {
+static void append_post_data(struct PostStatus *post, const char *data, size_t size, size_t limit) {
     if (post->error)
         return;
-    if (size > HTTP_POST_BODY_LIMIT - post->size) {
+    if (size > limit - post->size) {
         post->error = MHD_HTTP_CONTENT_TOO_LARGE;
         return;
     }
@@ -337,8 +337,7 @@ static void append_post_data(struct PostStatus *post, const char *data, size_t s
     if (needed > post->capacity) {
         size_t capacity = post->capacity ? post->capacity : 4096;
         while (capacity < needed) {
-            capacity = capacity > (HTTP_POST_BODY_LIMIT + 1) / 2
-                ? HTTP_POST_BODY_LIMIT + 1 : capacity * 2;
+            capacity = capacity > (limit + 1) / 2 ? limit + 1 : capacity * 2;
         }
         char *new_data = realloc(post->data, capacity);
         if (!new_data) {
@@ -531,6 +530,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         int upload = strcmp(url, ROUTE_UPLOAD) == 0;
         int config = strcmp(url, ROUTE_SET_CONFIG) == 0 && strcmp(method, "POST") == 0;
         int sources = strcmp(url, ROUTE_SOURCES_SET) == 0 && strcmp(method, "POST") == 0;
+        int appearance = !strcmp(url, ROUTE_SET_APPEARANCE);
         if (upload || config || sources || mutation) {
             struct RequestContext *request = malloc(sizeof(*request));
             if (!request) {
@@ -538,14 +538,15 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                 return send_out_of_memory(conn);
             }
             memset(request, 0, sizeof(*request));
-            request->kind = upload ? REQUEST_UPLOAD : (config ? REQUEST_CONFIG : (sources ? REQUEST_SOURCES : REQUEST_ACTION));
+            request->kind = upload ? REQUEST_UPLOAD : config ? REQUEST_CONFIG : sources ? REQUEST_SOURCES :
+                            appearance ? REQUEST_APPEARANCE : REQUEST_ACTION;
             *con_cls = request;
             unsigned int error;
             if (upload) {
                 prepare_upload(conn, &request->state.upload);
                 error = request->state.upload.error;
             } else {
-                error = check_body_length(conn, HTTP_POST_BODY_LIMIT);
+                error = check_body_length(conn, appearance ? SLOT_APPEARANCE_ICON_LIMIT : HTTP_POST_BODY_LIMIT);
                 request->state.post.error = error;
             }
             if (error)
@@ -576,17 +577,33 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             request->finished = 1;
         } else if (request->kind != REQUEST_UPLOAD) {
             struct PostStatus *post = &request->state.post;
+            int appearance = request->kind == REQUEST_APPEARANCE;
             if (*upload_data_size) {
-                append_post_data(post, upload_data, *upload_data_size);
+                append_post_data(post, upload_data, *upload_data_size,
+                                 appearance ? SLOT_APPEARANCE_ICON_LIMIT : HTTP_POST_BODY_LIMIT);
                 *upload_data_size = 0;
                 if (post->error)
                     return finish_request_error(conn, request, post->error);
                 return MHD_YES;
             }
-            if (!post->size)
+            if (!appearance && !post->size)
                 return finish_request_error(conn, request, MHD_HTTP_BAD_REQUEST);
-            int rc = request->kind == REQUEST_CONFIG
-                ? config_handle_set_json(post->data) : sources_save(post->data, post->size);
+            int rc;
+            if (appearance) {
+                const char *slot = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "slot");
+                const char *name = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "name");
+                const char *category = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "category");
+                const char *keep = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "keep_icon");
+                rc = slot_set_appearance(slot, name, category, post->data, post->size, keep && !strcmp(keep, "1"));
+                if (rc == -3) {
+                    request->finished = 1;
+                    return send_request_error(conn, MHD_HTTP_NOT_FOUND, "Payload slot not found");
+                }
+                if (rc == -2) return finish_request_error(conn, request, MHD_HTTP_BAD_REQUEST);
+            } else {
+                rc = request->kind == REQUEST_CONFIG
+                    ? config_handle_set_json(post->data) : sources_save(post->data, post->size);
+            }
             if (rc != 0)
                 return finish_request_error(conn, request, rc == CONFIG_INVALID ? MHD_HTTP_BAD_REQUEST : MHD_HTTP_INTERNAL_SERVER_ERROR);
             request->finished = 1;
@@ -767,6 +784,19 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         add_response_header(resp, "Content-Type", "application/json");
 
         return send_response(conn, MHD_HTTP_OK, resp);
+    } else if (!strcmp(url, ROUTE_PAYLOAD_ICON)) {
+        const char *slot = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "slot");
+        unsigned char *png = malloc(SLOT_APPEARANCE_ICON_LIMIT);
+        if (!png) return send_out_of_memory(conn);
+        size_t length = slot_read_appearance_icon(slot, png);
+        if (!length) {
+            free(png);
+            return send_request_error(conn, MHD_HTTP_NOT_FOUND, "Payload icon not found");
+        }
+        resp = create_buffer_response(length, png, MHD_RESPMEM_MUST_FREE);
+        add_response_header(resp, "Content-Type", "image/png");
+        add_response_header(resp, "Cache-Control", "no-store");
+        add_response_header(resp, "X-Content-Type-Options", "nosniff");
     } else if (strcmp(url, ROUTE_LIST_PAYLOADS) == 0) {
         char *resp_buf;
         if (!alloc_response_buffer(&resp_buf))

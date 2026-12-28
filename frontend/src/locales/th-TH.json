@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "ไม่มีหมวดหมู่",
+  "payload_appearance.new_category": "หมวดหมู่ใหม่…",
+  "payload_appearance.category_name": "ชื่อหมวดหมู่",
+  "payload_appearance.manage": "จัดการเพย์โหลด",
+  "payload_appearance.edit": "แก้ไขเพย์โหลด",
+  "payload_appearance.icon": "ไอคอน",
+  "payload_appearance.save": "บันทึก",
+  "payload_appearance.reset": "คืนค่าเริ่มต้น",
+  "payload_appearance.invalid_icon": "เลือกรูปภาพ PNG หรือ JPEG ที่ถูกต้องและมีขนาดไม่เกิน 5 MB",
   "app.toasts.self_update_downloaded": "ดาวน์โหลดอัปเดตแล้ว — จะมีผลเมื่อเริ่มใช้งานครั้งถัดไป",
   "app.toasts.sequence_aborted": "ยกเลิกลำดับการทำงานแล้ว",
   "app.toasts.launch_failed": "การเปิดใช้งานล้มเหลว",

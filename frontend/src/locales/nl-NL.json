@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "Zonder categorie",
+  "payload_appearance.new_category": "Nieuwe categorie…",
+  "payload_appearance.category_name": "Categorienaam",
+  "payload_appearance.manage": "Payloads beheren",
+  "payload_appearance.edit": "Payload bewerken",
+  "payload_appearance.icon": "Pictogram",
+  "payload_appearance.save": "Opslaan",
+  "payload_appearance.reset": "Standaardwaarden herstellen",
+  "payload_appearance.invalid_icon": "Kies een geldige PNG- of JPEG-afbeelding van maximaal 5 MB.",
   "app.toasts.self_update_downloaded": "Update gedownload — wordt bij de volgende start toegepast",
   "app.toasts.sequence_aborted": "Reeks afgebroken",
   "app.toasts.launch_failed": "Starten mislukt",

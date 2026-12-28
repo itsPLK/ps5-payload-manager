@@ -215,7 +215,7 @@ def security_tests(port, storage, legacy=False):
     routes = ["/abort", "/autoload_clear", "/process_kill?pid=123", "/repository_refresh",
               "/repository_cache_clear", "/repository_install?id=test", "/sources_add?url=http://example.invalid",
               "/sources_remove?index=1", "/usb_move_perform?path=/mnt/usb0/test.elf",
-              "/manage:delete?slot=local/test", "/loadpayload:missing.elf",
+              "/manage:delete?slot=local/test", "/manage:appearance?slot=local/test&name=test", "/loadpayload:missing.elf",
               "/set_config", "/sources_set", "/manage:upload?filename=policy.elf",
               "/api/v1/update?id=test", "/api/v1/launch?slot=local%2Ftest", "/shutdown"]
     for route in routes:
@@ -278,6 +278,17 @@ def security_tests(port, storage, legacy=False):
         assert response.status == 413
     finally: connection.close()
     assert state()["mutations"] == before["mutations"]
+    appearance = "/manage:appearance?slot=local%2Ftest&name="
+    marker = {"X-PLDMGR-Request": "1"}
+    assert request("POST", appearance, headers=marker)[0] == 200
+    assert request("POST", appearance + "&category=Local%20Tools", headers=marker)[0] == 200
+    assert request("POST", appearance + "&category=" + "a" * 193, headers=marker)[0] == 400
+    assert request("POST", appearance, body=b"\x89PNG\x00", headers=marker)[0] == 200
+    assert request("POST", appearance, body=b"a" * (48 * 1024 + 1), headers=marker)[0] == 413
+    assert request("POST", "/manage:appearance?slot=local%2Fmissing&name=test", headers=marker)[0] == 404
+    status, headers, body = request("GET", "/payload_icon?slot=local%2Ftest")
+    assert status == 200 and headers.get("Content-Type") == "image/png" and headers.get("Cache-Control") == "no-store"
+    assert request("GET", "/payload_icon?slot=local%2Fmissing")[0] == 404
     # Same-origin browser requests and beacons (JSON and text/plain), legacy
     # Referer-only browsers, and explicit originless LAN clients all work.
     for headers in [{"Origin": own}, {"Referer": own + "/index.html"},

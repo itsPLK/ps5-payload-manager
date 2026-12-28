@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "未分类",
+  "payload_appearance.new_category": "新建类别…",
+  "payload_appearance.category_name": "类别名称",
+  "payload_appearance.manage": "管理载荷",
+  "payload_appearance.edit": "编辑载荷",
+  "payload_appearance.icon": "图标",
+  "payload_appearance.save": "保存",
+  "payload_appearance.reset": "恢复默认值",
+  "payload_appearance.invalid_icon": "请选择不超过 5 MB 的有效 PNG 或 JPEG 图片。",
   "app.toasts.self_update_downloaded": "更新已下载，将在下次启动时应用",
   "app.toasts.sequence_aborted": "自动加载序列已中止",
   "app.toasts.launch_failed": "启动失败",

@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "Kategorisiz",
+  "payload_appearance.new_category": "Yeni kategori…",
+  "payload_appearance.category_name": "Kategori adı",
+  "payload_appearance.manage": "Payload’ları yönet",
+  "payload_appearance.edit": "Payload’ı düzenle",
+  "payload_appearance.icon": "Simge",
+  "payload_appearance.save": "Kaydet",
+  "payload_appearance.reset": "Varsayılanları geri yükle",
+  "payload_appearance.invalid_icon": "En fazla 5 MB boyutunda geçerli bir PNG veya JPEG resmi seçin.",
   "app.toasts.self_update_downloaded": "Güncelleme indirildi — sonraki başlatmada uygulanacak",
   "app.toasts.sequence_aborted": "Sıra İptal Edildi",
   "app.toasts.launch_failed": "Başlatma başarısız oldu",

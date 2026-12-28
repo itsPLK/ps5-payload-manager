@@ -163,6 +163,18 @@ size_t payload_mgr_list_json(char *json_buf, size_t buf_size) {
                          "      \"filename\": \"%s\"",
                     sk_e, pp_e, kind_e, fn_e);
 
+        if (slots[i].custom_name[0]) {
+            char name_e[6 * SLOT_APPEARANCE_NAME_SIZE];
+            json_escape_checked(&jb, slots[i].custom_name, name_e, sizeof(name_e));
+            json_append(&jb, ",\n      \"custom_name\":\"%s\"", name_e);
+        }
+        if (slots[i].custom_category[0]) {
+            char category_e[6 * SLOT_APPEARANCE_CATEGORY_SIZE];
+            json_escape_checked(&jb, slots[i].custom_category, category_e, sizeof(category_e));
+            json_append(&jb, ",\n      \"custom_category\":\"%s\"", category_e);
+        }
+        if (slots[i].has_custom_icon) json_append(&jb, ",\n      \"has_custom_icon\":true");
+
         if (strcmp(slots[i].kind, SLOT_KIND_REPO) == 0) {
             char id_e[6 * 128], surl_e[6 * 1024], sname_e[6 * 256], name_e[6 * 256];
             char ver_e[6 * 64], csum_e[6 * 65], lup_e[6 * 64], auth_e[6 * 128], det_e[6 * 1024];

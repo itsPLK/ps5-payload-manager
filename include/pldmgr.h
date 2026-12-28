@@ -11,6 +11,8 @@
 #define ROUTE_UPLOAD "/manage:upload"
 #define ROUTE_CHECK "/manage:check"
 #define ROUTE_DELETE "/manage:delete"
+#define ROUTE_SET_APPEARANCE "/manage:appearance"
+#define ROUTE_PAYLOAD_ICON "/payload_icon"
 #define ROUTE_LOAD_PAYLOAD "/loadpayload:"
 #define ROUTE_SHUTDOWN "/shutdown"
 #define ROUTE_LOG "/log"

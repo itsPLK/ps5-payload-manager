@@ -158,6 +158,45 @@ int main(int argc, char **argv) {
 #ifdef LEGACY_STORAGE
     return 0;
 #else
+    /* The appearance is a slot sidecar, independent of payload metadata. */
+    static const unsigned char icon[] = {
+        137,80,78,71,13,10,26,10,0,0,0,13,'I','H','D','R',
+        0,0,0,1,0,0,0,1,8,6,0,0,0,0,0,0,0
+    };
+    unsigned char icon_read[SLOT_APPEARANCE_ICON_LIMIT];
+    CHECK(slot_set_appearance("../safe", "Bad", NULL, NULL, 0, 0) == -2);
+    CHECK(slot_set_appearance("local/missing", "Bad", NULL, NULL, 0, 0) == -3);
+    CHECK(slot_set_appearance("local/safe", "a\nb", NULL, NULL, 0, 0) == -2);
+    CHECK(slot_set_appearance("local/safe", "Bad category", "a\nb", NULL, 0, 0) == -2);
+    CHECK(slot_set_appearance("local/safe", "Bad PNG", NULL, "bad", 3, 0) == -2);
+    CHECK(!slot_set_appearance("local/safe", "Name only", NULL, NULL, 0, 1));
+    CHECK(!slot_set_appearance("local/safe", "Custom", NULL, icon, sizeof(icon), 0));
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == sizeof(icon));
+    CHECK(!slot_set_appearance("local/safe", "Custom", "Utilities", NULL, 0, 1));
+    fail_op="rename";fail_at=1;
+    CHECK(slot_set_appearance("local/safe", "Unpublished", "Failed", NULL, 0, 0) == -1);reset_fault();
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == sizeof(icon));
+    CHECK(!memcmp(icon, icon_read, sizeof(icon)));
+    CHECK(!slot_set_appearance("local/safe", "Custom Renamed", NULL, NULL, 0, 1));
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_name\":\"Custom Renamed\""));
+    CHECK(strstr(json,"\"custom_category\":\"Utilities\""));
+    CHECK(strstr(json,"\"has_custom_icon\":true"));
+    CHECK(!upload("replace",key));
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_category\":\"Utilities\""));
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == sizeof(icon));
+    CHECK(!memcmp(icon, icon_read, sizeof(icon)));
+    CHECK(!slot_set_appearance("local/safe", "", "", NULL, 0, 0));
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == 0);
+    CHECK(!slot_set_appearance("local/safe", "", "Category only", NULL, 0, 0));
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_category\":\"Category only\""));
+    CHECK(!slot_set_appearance("local/safe", "Delete Alongside Payload", "Utilities", icon, sizeof(icon), 0));
+    CHECK(!slot_delete("local/safe"));
+    seed();
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == 0);
+
     CHECK(!payload_mgr_usb_check(usb,json,sizeof(json)));CHECK(strstr(json,"exists_different"));CHECK(strstr(json,"sha256"));
     write_bytes(usb,"old bytes");CHECK(!payload_mgr_usb_check(usb,json,sizeof(json)));CHECK(strstr(json,"exists_same"));write_bytes(usb,"new bytes");
     CHECK(upload("new",key)!=0);verify("local/safe","old bytes");CHECK(!access(input,F_OK));

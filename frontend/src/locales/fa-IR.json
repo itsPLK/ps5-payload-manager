@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "بدون دسته‌بندی",
+  "payload_appearance.new_category": "دسته‌بندی جدید…",
+  "payload_appearance.category_name": "نام دسته‌بندی",
+  "payload_appearance.manage": "مدیریت پیلودها",
+  "payload_appearance.edit": "ویرایش پیلود",
+  "payload_appearance.icon": "نماد",
+  "payload_appearance.save": "ذخیره",
+  "payload_appearance.reset": "بازگردانی پیش‌فرض‌ها",
+  "payload_appearance.invalid_icon": "یک تصویر معتبر PNG یا JPEG تا حجم ۵ مگابایت انتخاب کنید.",
   "app.toasts.self_update_downloaded": "به‌روزرسانی دانلود شد — در اجرای بعدی اعمال می‌شود",
   "app.toasts.sequence_aborted": "اجرا متوقف شد",
   "app.toasts.launch_failed": "اجرا با خطا مواجه شد",

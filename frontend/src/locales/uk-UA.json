@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "Без категорії",
+  "payload_appearance.new_category": "Нова категорія…",
+  "payload_appearance.category_name": "Назва категорії",
+  "payload_appearance.manage": "Керування пейлоадами",
+  "payload_appearance.edit": "Редагувати пейлоад",
+  "payload_appearance.icon": "Піктограма",
+  "payload_appearance.save": "Зберегти",
+  "payload_appearance.reset": "Відновити типові значення",
+  "payload_appearance.invalid_icon": "Виберіть дійсне зображення PNG або JPEG розміром до 5 МБ.",
   "app.toasts.self_update_downloaded": "Оновлення завантажено — буде застосовано під час наступного запуску",
   "app.toasts.sequence_aborted": "Послідовність перервано",
   "app.toasts.launch_failed": "Запуск не вдався",

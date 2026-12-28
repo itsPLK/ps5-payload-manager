@@ -6,6 +6,9 @@
 #define PAYLOAD_SLOT_SCHEMA 2
 #define SLOT_KIND_REPO "repo"
 #define SLOT_KIND_LOCAL "local"
+#define SLOT_APPEARANCE_NAME_SIZE 481
+#define SLOT_APPEARANCE_CATEGORY_SIZE 193
+#define SLOT_APPEARANCE_ICON_LIMIT (48 * 1024)
 
 typedef struct SlotMeta {
     int schema;
@@ -15,6 +18,9 @@ typedef struct SlotMeta {
     char payload_path[512];       /* absolute path to payload ELF/BIN */
     char filename[256];           /* payload filename in slot */
     char installed_at[64];        /* ISO timestamp */
+    char custom_name[SLOT_APPEARANCE_NAME_SIZE];
+    char custom_category[SLOT_APPEARANCE_CATEGORY_SIZE];
+    int has_custom_icon;
 
     /* kind == "repo" */
     char id[128];
@@ -84,6 +90,15 @@ int slot_resolve(const char *slot_or_path, char *out_path, size_t out_size);
 
 /* Delete an entire slot directory and remove from autoload */
 int slot_delete(const char *slot_key);
+
+/* Display overrides are published together in one file under the slot.
+ * Returns 0 on success, -1 on I/O failure, -2 for invalid input, -3 for a
+ * missing slot. A zero-byte icon removes it unless keep_icon is set.
+ * NULL category keeps the existing value; an empty string clears it. */
+int slot_set_appearance(const char *slot_key, const char *name, const char *category, const void *png,
+                        size_t size, int keep_icon);
+/* Reads an optional PNG into a SLOT_APPEARANCE_ICON_LIMIT-byte buffer. */
+size_t slot_read_appearance_icon(const char *slot_key, unsigned char *png);
 
 /* Strict version comparison (implements section 4) */
 int slot_version_compare(const char *v1, const char *v2);

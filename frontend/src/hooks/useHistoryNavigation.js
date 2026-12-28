@@ -207,6 +207,8 @@ export function useHistoryNavigation({
   setConflictPrompt,
   externalLinkUrl,
   setExternalLinkUrl,
+  editingAppearance,
+  setEditingAppearance,
 }) {
   const currentViewRef = useRef(view)
   const currentRouteRef = useRef(
@@ -246,6 +248,8 @@ export function useHistoryNavigation({
     setConflictPrompt,
     externalLinkUrl,
     setExternalLinkUrl,
+    editingAppearance,
+    setEditingAppearance,
   })
 
   useEffect(() => {
@@ -291,6 +295,8 @@ export function useHistoryNavigation({
       setConflictPrompt,
       externalLinkUrl,
       setExternalLinkUrl,
+      editingAppearance,
+      setEditingAppearance,
     }
   }, [
     confirmModal,
@@ -315,6 +321,8 @@ export function useHistoryNavigation({
     setConflictPrompt,
     externalLinkUrl,
     setExternalLinkUrl,
+    editingAppearance,
+    setEditingAppearance,
   ])
 
   const currentMode = (view === 'dashboard')
@@ -335,6 +343,8 @@ export function useHistoryNavigation({
     ? 'conflict'
     : externalLinkUrl
     ? 'external_link'
+    : editingAppearance
+    ? 'payload_appearance'
     : null
 
   // Synchronize active mode and modal with browser history so Back button on PS5 pops them cleanly
@@ -503,6 +513,7 @@ export function useHistoryNavigation({
         if (m.externalLinkUrl && m.setExternalLinkUrl) {
           m.setExternalLinkUrl(null)
         }
+        if (m.editingAppearance) m.setEditingAppearance(null)
         return
       }
 
@@ -514,7 +525,8 @@ export function useHistoryNavigation({
         m.delayModal ||
         (m.uploadConflictModal && m.uploadConflictModal.show) ||
         m.conflictPrompt ||
-        m.externalLinkUrl
+        m.externalLinkUrl ||
+        m.editingAppearance
       )
       if (anyActiveModal) {
         if (m.confirmModal && m.confirmModal.show && m.setConfirmModal) {
@@ -530,6 +542,7 @@ export function useHistoryNavigation({
         }
         if (m.conflictPrompt && m.setConflictPrompt) m.setConflictPrompt(null)
         if (m.externalLinkUrl && m.setExternalLinkUrl) m.setExternalLinkUrl(null)
+        if (m.editingAppearance) m.setEditingAppearance(null)
         historyModalRef.current = target.modal || null
         return
       }
@@ -633,7 +646,8 @@ export function useHistoryNavigation({
           m.delayModal ||
           (m.uploadConflictModal && m.uploadConflictModal.show) ||
           m.conflictPrompt ||
-          m.externalLinkUrl
+          m.externalLinkUrl ||
+          m.editingAppearance
         )
         const anyMode = currentViewRef.current === 'dashboard' && (m.isManageMode || m.isFavoriteEditMode)
         if (anyModal || anyMode) {

@@ -72,6 +72,19 @@ int slot_resolve(const char *key, char *out, size_t size) {
 int slot_local_key(const char *name, char *out, size_t size) {
     snprintf(out, size, "%s", name); return 0;
 }
+int slot_set_appearance(const char *key, const char *name, const char *category, const void *png, size_t size, int keep_icon) {
+    if (!key || !name) return -2;
+    if (strcmp(key, "local/test")) return -3;
+    if (category && strlen(category) >= SLOT_APPEARANCE_CATEGORY_SIZE) return -2;
+    if (size && (!png || keep_icon)) return -2;
+    test_mutation_calls++;
+    return 0;
+}
+size_t slot_read_appearance_icon(const char *key, unsigned char *png) {
+    if (!key || strcmp(key, "local/test")) return 0;
+    memcpy(png, "\211PNG", 4);
+    return 4;
+}
 int ps5_launch_elf(const char *path) { (void)path; abort(); }
 int ps5_launch_elf_cancellable(const char *path, PayloadLaunchCancelled cancelled, void *context) { (void)path; (void)cancelled; (void)context; abort(); }
 /* Return-home is off in these fixtures; the autoload suite covers it. */

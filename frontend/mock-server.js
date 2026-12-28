@@ -32,6 +32,15 @@ app.use((req, res, next) => {
 });
 
 const PORT = 8081;
+const mockRepoUrl = 'http://localhost:8081/test_repo.json';
+const mockUsbPath = '/mnt/usb0/pldmgr/linux_loader.elf';
+let mockItems = [
+  { slot: 'local/goldhen', kind: 'local', filename: 'goldhen_v2.4b17.elf' },
+  { slot: 'local/etahen', kind: 'local', filename: 'etaHEN_1.8.elf' },
+  { slot: 'repo/kstuff', kind: 'repo', filename: 'kstuff_v1.6.7.elf', id: 'kstuff',
+    name: 'kstuff', version: 'v1.6.7', source_url: mockRepoUrl, source_name: 'Official Repository' },
+].map(item => ({ ...item, path: `/data/pldmgr/payloads/${item.slot}/${item.filename}` }));
+const mockAppearances = new Map();
 
 let logs = [
   "[PLDMGR] Mock Server initialized",
@@ -136,21 +145,46 @@ app.get('/version', (req, res) => {
 
 app.get('/list_payloads', (req, res) => {
   res.json({
-    payloads: [
-      "/data/pldmgr/goldhen_v2.4b17.elf",
-      "/data/pldmgr/etaHEN_1.8.elf",
-      "/data/pldmgr/kstuff.elf",
-      "/mnt/usb0/pldmgr/linux_loader.elf"
-    ],
-    meta: {
-      // payloads with no entry here = local/direct upload (no badge shown)
-      "kstuff.elf": {
-        source_name: "Community Payloads",
-        install_source: "repository",
-        install_source_detail: "https://example.com/community-payloads.json"
-      }
-    }
+    items: mockItems.map(item => {
+      const appearance = mockAppearances.get(item.slot);
+      return appearance ? { ...item, custom_name: appearance.name, custom_category: appearance.category,
+        has_custom_icon: Boolean(appearance.icon) } : item;
+    }),
+    usb: [mockUsbPath],
+    payloads: [...mockItems.map(item => item.path), mockUsbPath],
   });
+});
+
+app.get('/payload_icon', (req, res) => {
+  const icon = mockAppearances.get(req.query.slot)?.icon;
+  if (!icon || !mockItems.some(item => item.slot === req.query.slot)) return res.sendStatus(404);
+  res.set('Cache-Control', 'no-store').type('png').send(icon);
+});
+
+function validAppearanceText(value, maxLength) {
+  return typeof value === 'string' && Buffer.byteLength(value) <= maxLength &&
+    [...value].every(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127);
+}
+
+app.post('/manage\\:appearance', express.raw({ type: 'image/png', limit: 48 * 1024 }), (req, res) => {
+  const { slot, name, category, keep_icon } = req.query;
+  if (typeof slot !== 'string' || !/^(?:local|repo)\/[^./][^/]*$/.test(slot) || slot.includes('..') ||
+      !validAppearanceText(name, 480) || (category !== undefined && !validAppearanceText(category, 192))) {
+    return res.sendStatus(400);
+  }
+  if (!mockItems.some(item => item.slot === slot)) return res.sendStatus(404);
+  const png = Buffer.isBuffer(req.body) && req.body.length ? req.body : null;
+  if (png && (keep_icon === '1' || png.length < 33 ||
+      png.subarray(0, 16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
+      !png.readUInt32BE(16) || png.readUInt32BE(16) > 96 || !png.readUInt32BE(20) || png.readUInt32BE(20) > 96)) {
+    return res.sendStatus(400);
+  }
+  const previous = mockAppearances.get(slot);
+  const icon = keep_icon === '1' ? previous?.icon : png;
+  const assignedCategory = category ?? previous?.category;
+  if (name || icon || assignedCategory) mockAppearances.set(slot, { name, icon, category: assignedCategory });
+  else mockAppearances.delete(slot);
+  res.send('OK');
 });
 
 app.get('/autoload_status', (req, res) => {
@@ -183,7 +217,7 @@ app.get('/repository_payloads', (req, res) => {
       {
         id: 'default',
         name: 'Official Repository',
-        url: 'http://localhost:8081/test_repo.json',
+        url: mockRepoUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -210,7 +244,7 @@ app.post('/repository_refresh', (req, res) => {
       {
         id: 'default',
         name: 'Official Repository',
-        url: 'http://localhost:8081/test_repo.json',
+        url: mockRepoUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -285,8 +319,12 @@ app.post(/^\/loadpayload:(.*)/, (req, res) => {
 });
 
 app.post('/manage\\:delete', (req, res) => {
-  const filename = req.query.filename;
-  logs.push(`[PLDMGR] Deleted payload: ${filename}`);
+  const { slot, filename } = req.query;
+  for (const item of mockItems) {
+    if (item.slot === slot || item.filename === filename) mockAppearances.delete(item.slot);
+  }
+  mockItems = mockItems.filter(item => item.slot !== slot && item.filename !== filename);
+  logs.push(`[PLDMGR] Deleted payload: ${slot || filename}`);
   res.send('OK');
 });
 

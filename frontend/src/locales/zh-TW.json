@@ -1,4 +1,13 @@
 {
+  "payload_appearance.uncategorized": "未分類",
+  "payload_appearance.new_category": "新增類別…",
+  "payload_appearance.category_name": "類別名稱",
+  "payload_appearance.manage": "管理 Payload",
+  "payload_appearance.edit": "編輯 Payload",
+  "payload_appearance.icon": "圖示",
+  "payload_appearance.save": "儲存",
+  "payload_appearance.reset": "恢復預設值",
+  "payload_appearance.invalid_icon": "請選擇不超過 5 MB 的有效 PNG 或 JPEG 圖片。",
   "app.toasts.sequence_aborted": "自動載入序列已中止",
   "app.toasts.launch_failed": "啟動失敗",
   "app.toasts.payload_launched": "{{name}} 已啟動",
