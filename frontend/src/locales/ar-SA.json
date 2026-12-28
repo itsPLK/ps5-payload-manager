@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "إعداد التحميل التلقائي",
+  "autoload.presets.original": "التسلسل الأصلي",
+  "autoload.presets.default": "الإعداد الافتراضي عند البدء: {{name}}",
+  "autoload.presets.make_default": "تعيين كافتراضي",
+  "autoload.presets.create": "إعداد جديد",
+  "autoload.presets.rename": "إعادة تسمية الإعداد",
+  "autoload.presets.name": "اسم الإعداد",
+  "autoload.presets.duplicate": "هذا الاسم مستخدم بالفعل.",
+  "storage_hub.remote_management_waiting": "افتح مدير الحمولات على جهاز PS5 متصل بالشبكة لعرض عنوانه ورمز QR.",
   "payload_appearance.uncategorized": "غير مصنّف",
   "payload_appearance.new_category": "فئة جديدة…",
   "payload_appearance.category_name": "اسم الفئة",

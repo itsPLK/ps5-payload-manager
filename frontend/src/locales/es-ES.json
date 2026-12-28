@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "Perfil de carga automática",
+  "autoload.presets.original": "Secuencia original",
+  "autoload.presets.default": "Perfil de inicio: {{name}}",
+  "autoload.presets.make_default": "Usar como predeterminado",
+  "autoload.presets.create": "Nuevo perfil",
+  "autoload.presets.rename": "Cambiar nombre del perfil",
+  "autoload.presets.name": "Nombre del perfil",
+  "autoload.presets.duplicate": "Ya existe un perfil con ese nombre.",
+  "storage_hub.remote_management_waiting": "Abre Payload Manager en una PS5 conectada a la red para ver su dirección y código QR.",
   "payload_appearance.uncategorized": "Sin categoría",
   "payload_appearance.new_category": "Nueva categoría…",
   "payload_appearance.category_name": "Nombre de la categoría",

@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatVersionTag, formatSourceTag, parsePayloadName, getBaseName, cleanDisplayName, isSystemPayload } from '../src/utils/helpers.js';
+import { getConsoleDashboardUrl, formatVersionTag, formatSourceTag, parsePayloadName, getBaseName, cleanDisplayName, isSystemPayload } from '../src/utils/helpers.js';
+
+test('remote dashboard links use the console IPv4 address and PS5 port', () => {
+  assert.equal(getConsoleDashboardUrl(' 192.168.5.251\n'), 'http://192.168.5.251:8084');
+  assert.equal(getConsoleDashboardUrl('10.0.0.4'), 'http://10.0.0.4:8084');
+  for (const invalid of ['', null, '0.0.0.0', '127.0.0.1', '127.12.0.1', '255.255.255.255',
+    '192.168.5.256', '192.168.5', '192.168.5.251:5173', 'http://192.168.5.251', 'localhost']) {
+    assert.equal(getConsoleDashboardUrl(invalid), null, String(invalid));
+  }
+});
 
 test('formatVersionTag preserves short and normal versions', () => {
   assert.equal(formatVersionTag('0.1'), '0.1');

@@ -22,9 +22,9 @@
 #ifndef PLDMGR_FRONTEND_WAIT_MS
 #define PLDMGR_FRONTEND_WAIT_MS 5000
 #endif
-#define MAX_SEQUENCE_TEXT 4095
-#define MAX_ENTRY_TEXT 511
-#define MAX_ENTRY_DELAY_MS 3600000
+#define MAX_SEQUENCE_TEXT (AUTOLOAD_LIST_CAPACITY - 1)
+#define MAX_ENTRY_TEXT AUTOLOAD_ENTRY_LIMIT
+#define MAX_ENTRY_DELAY_MS AUTOLOAD_ENTRY_DELAY_LIMIT_MS
 
 /* Ownership lock serializes start/stop/join; worker uses only state_mutex.
  * Never hold state_mutex during join, filesystem access, notifications or launch. */
@@ -105,19 +105,27 @@ static int wait_until(long long end, int waiting_frontend) {
  * not a second pass with different whitespace/delay rules or a newer file. */
 static int read_sequence(SequenceEntry **out, size_t *count, char list[4096]) {
     *out=NULL; *count=0; list[0]=0;
-    int fd=open(AUTOLOAD_CONFIG_PATH,O_RDONLY|O_NONBLOCK);
-    if (fd<0) return errno==ENOENT ? 1 : -1;
-    struct stat info;
-    if (fstat(fd,&info) || !S_ISREG(info.st_mode) || info.st_size<0 || info.st_size>MAX_SEQUENCE_TEXT) {
-        close(fd); return -1;
-    }
-    FILE *file=fdopen(fd,"rb");
-    if (!file) { close(fd); return -1; }
     char text[MAX_SEQUENCE_TEXT+1];
-    size_t size=fread(text,1,sizeof(text),file);
-    int failed=ferror(file);
-    if (fclose(file)) failed=1;
-    if (failed || size>MAX_SEQUENCE_TEXT || memchr(text,0,size)) return -1;
+    size_t size;
+    int preset = config_get_autoload_presets(NULL, text, sizeof(text));
+    if (preset < 0) return -1;
+    if (preset) {
+        size = strlen(text);
+        for (size_t i = 0; i < size; i++) if (text[i] == ',') text[i] = '\n';
+    } else {
+        int fd=open(AUTOLOAD_CONFIG_PATH,O_RDONLY|O_NONBLOCK);
+        if (fd<0) return errno==ENOENT ? 1 : -1;
+        struct stat info;
+        if (fstat(fd,&info) || !S_ISREG(info.st_mode) || info.st_size<0 || info.st_size>MAX_SEQUENCE_TEXT) {
+            close(fd); return -1;
+        }
+        FILE *file=fdopen(fd,"rb");
+        if (!file) { close(fd); return -1; }
+        size=fread(text,1,sizeof(text),file);
+        int failed=ferror(file);
+        if (fclose(file)) failed=1;
+        if (failed || size>MAX_SEQUENCE_TEXT || memchr(text,0,size)) return -1;
+    }
     text[size]=0;
     size_t capacity=1;
     for (size_t i=0;i<size;i++) if (text[i]=='\n') capacity++;

@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "自动加载预设",
+  "autoload.presets.original": "原始序列",
+  "autoload.presets.default": "启动默认预设：{{name}}",
+  "autoload.presets.make_default": "设为默认",
+  "autoload.presets.create": "新建预设",
+  "autoload.presets.rename": "重命名预设",
+  "autoload.presets.name": "预设名称",
+  "autoload.presets.duplicate": "已有预设使用此名称。",
+  "storage_hub.remote_management_waiting": "在已联网的 PS5 上打开 Payload Manager，即可显示其地址和二维码。",
   "payload_appearance.uncategorized": "未分类",
   "payload_appearance.new_category": "新建类别…",
   "payload_appearance.category_name": "类别名称",

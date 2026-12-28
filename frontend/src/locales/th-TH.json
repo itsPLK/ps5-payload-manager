@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "โปรไฟล์โหลดอัตโนมัติ",
+  "autoload.presets.original": "ลำดับเดิม",
+  "autoload.presets.default": "ค่าเริ่มต้นเมื่อเปิด: {{name}}",
+  "autoload.presets.make_default": "ตั้งเป็นค่าเริ่มต้น",
+  "autoload.presets.create": "โปรไฟล์ใหม่",
+  "autoload.presets.rename": "เปลี่ยนชื่อโปรไฟล์",
+  "autoload.presets.name": "ชื่อโปรไฟล์",
+  "autoload.presets.duplicate": "มีโปรไฟล์ที่ใช้ชื่อนี้แล้ว",
+  "storage_hub.remote_management_waiting": "เปิด Payload Manager บน PS5 ที่เชื่อมต่อเครือข่ายเพื่อแสดงที่อยู่และคิวอาร์โค้ด",
   "payload_appearance.uncategorized": "ไม่มีหมวดหมู่",
   "payload_appearance.new_category": "หมวดหมู่ใหม่…",
   "payload_appearance.category_name": "ชื่อหมวดหมู่",

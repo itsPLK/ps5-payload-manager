@@ -5,6 +5,9 @@
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "config.h"
 #include "pldmgr.h"
 #include "json_helpers.h"
@@ -12,13 +15,14 @@
 /* Covers read/modify/write across settings, favorites and autoload edits.
  * Never call loader/autoload callbacks with this lock held. */
 static pthread_mutex_t config_mutex = PTHREAD_MUTEX_INITIALIZER;
-#define LIST_CAPACITY 4096
+#define LIST_CAPACITY AUTOLOAD_LIST_CAPACITY
 #define CONFIG_LIMIT (64 * 1024)
+#define MAX_AUTOLOAD_PRESETS 8
 
 static const char *setting_keys[] = {"AUTOLOAD_ENABLED", "AUTO_BROWSER_OPEN",
     "AUTOLOAD_DELAY", "SCAN_USB_PAYLOADS", "AUTO_INSTALL_APP", "MULTI_SOURCES_ENABLED", "KILL_DISC_PLAYER_ON_STARTUP", "SHOW_DASHBOARD_ICONS", "AUTOLOAD_RETURN_TO_DASHBOARD", "AUTOLOAD_RETURN_HOME", "PAYLOAD_API_ENABLED"};
 enum { SETTING_COUNT = sizeof(setting_keys) / sizeof(setting_keys[0]),
-    AUTOLOAD_LIST_INDEX = SETTING_COUNT, FAVORITES_INDEX = SETTING_COUNT + 1 };
+    AUTOLOAD_LIST_INDEX = SETTING_COUNT, FAVORITES_INDEX, AUTOLOAD_PRESETS_INDEX };
 
 static void defaults(PldmgrConfig *cfg) {
     *cfg = (PldmgrConfig){.auto_browser_open=1, .autoload_delay=5, .auto_install_app=1, .kill_disc_player=1, .show_dashboard_icons=1, .payload_api_enabled=1};
@@ -167,7 +171,165 @@ static int save_csv(const char *path, const char *csv) {
     if (csv_lines(csv, lines, sizeof(lines)) || ensure_dir_recursive(BASE_DATA_DIR)) return -1;
     return write_file_text(path, lines, strlen(lines));
 }
-typedef struct { unsigned seen; int values[SETTING_COUNT]; char autoload[LIST_CAPACITY], favorites[LIST_CAPACITY]; } Update;
+
+typedef struct {
+    char id[33], name[193], list[LIST_CAPACITY];
+} AutoloadPreset;
+
+typedef struct {
+    char default_id[33];
+    size_t count;
+    AutoloadPreset entries[MAX_AUTOLOAD_PRESETS];
+} AutoloadPresets;
+
+static int preset_list_normalize(char *list) {
+    char lines[LIST_CAPACITY];
+    if (csv_lines(list, lines, sizeof(lines))) return -1;
+    char *start = lines;
+    for (char *end; (end = strchr(start, '\n')); start = end + 1) {
+        if (end - start > AUTOLOAD_ENTRY_LIMIT) return -1;
+        if (*start == '!') {
+            if (start + 1 == end) return -1;
+            long delay = 0;
+            for (const char *p = start + 1; p < end; p++) {
+                if (*p < '0' || *p > '9' || delay > AUTOLOAD_ENTRY_DELAY_LIMIT_MS / 10) return -1;
+                delay = delay * 10 + (*p - '0');
+                if (delay > AUTOLOAD_ENTRY_DELAY_LIMIT_MS) return -1;
+            }
+        }
+        *end = end[1] ? ',' : '\0';
+    }
+    strcpy(list, lines);
+    return 0;
+}
+
+static AutoloadPreset *find_preset(AutoloadPresets *presets, const char *id) {
+    for (size_t i = 0; i < presets->count; i++)
+        if (!strcmp(presets->entries[i].id, id)) return &presets->entries[i];
+    return NULL;
+}
+
+static int preset_item(const char *start, const char *end, void *context) {
+    AutoloadPresets *presets = context;
+    if (presets->count == MAX_AUTOLOAD_PRESETS) return -1;
+    AutoloadPreset *entry = &presets->entries[presets->count];
+    const char *id_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+    if (json_extract_string(start, end, "id", entry->id, sizeof(entry->id)) || !entry->id[0] ||
+        entry->id[strspn(entry->id, id_chars)] || find_preset(presets, entry->id) ||
+        json_extract_string(start, end, "name", entry->name, sizeof(entry->name)) ||
+        json_extract_string(start, end, "list", entry->list, sizeof(entry->list)) ||
+        preset_list_normalize(entry->list)) return -1;
+    if (!entry->name[0] && strcmp(entry->id, "default")) return -1;
+    for (const unsigned char *p = (const unsigned char *)entry->name; *p; p++)
+        if (*p < 32 || *p == 127) return -1;
+    presets->count++;
+    return 0;
+}
+
+static int preset_member(const char *key, const char *start, const char *end, void *context) {
+    AutoloadPresets *presets = context;
+    if (!strcmp(key, "defaultId")) {
+        if (presets->default_id[0] || json_decode_string(start, end, presets->default_id, sizeof(presets->default_id)) ||
+            !presets->default_id[0]) return -1;
+        return 0;
+    }
+    if (!strcmp(key, "presets")) {
+        if (presets->count || json_visit_array(start, end, preset_item, presets) || !presets->count) return -1;
+        return 0;
+    }
+    return -1;
+}
+
+static int parse_presets(const char *start, const char *end, AutoloadPresets *out) {
+    memset(out, 0, sizeof(*out));
+    if (end - start > AUTOLOAD_PRESETS_JSON_LIMIT || json_visit_object(start, end, preset_member, out) ||
+        !find_preset(out, out->default_id)) return -1;
+    return 0;
+}
+
+static int load_presets(AutoloadPresets *out) {
+    int fd = open(AUTOLOAD_PRESETS_PATH, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return errno == ENOENT ? 0 : -1;
+    struct stat status;
+    if (fstat(fd, &status) || !S_ISREG(status.st_mode) || status.st_size > AUTOLOAD_PRESETS_JSON_LIMIT) {
+        close(fd);
+        return -1;
+    }
+    FILE *file = fdopen(fd, "rb");
+    if (!file) { close(fd); return -1; }
+    char *text = malloc(AUTOLOAD_PRESETS_JSON_LIMIT + 1);
+    if (!text) { fclose(file); return -1; }
+    size_t size = fread(text, 1, AUTOLOAD_PRESETS_JSON_LIMIT + 1, file);
+    int failed = ferror(file);
+    if (fclose(file)) failed = 1;
+    if (!failed) failed = parse_presets(text, text + size, out);
+    free(text);
+    return failed ? -1 : 1;
+}
+
+static char *serialize_presets(const AutoloadPresets *presets) {
+    char *json = malloc(AUTOLOAD_PRESETS_JSON_LIMIT + 1);
+    if (!json) return NULL;
+    JsonListBuilder jb = {json, AUTOLOAD_PRESETS_JSON_LIMIT + 1, 0, 1, 0};
+    json_append(&jb, "{\"defaultId\":\"%s\",\"presets\":[", presets->default_id);
+    for (size_t i = 0; i < presets->count; i++) {
+        const AutoloadPreset *entry = &presets->entries[i];
+        char name[6 * sizeof(entry->name)], list[6 * LIST_CAPACITY];
+        json_escape_checked(&jb, entry->name, name, sizeof(name));
+        json_escape_checked(&jb, entry->list, list, sizeof(list));
+        json_append(&jb, "%s{\"id\":\"%s\",\"name\":\"%s\",\"list\":\"%s\"}", i ? "," : "", entry->id, name, list);
+    }
+    json_append(&jb, "]}");
+    if (jb.error) { free(json); return NULL; }
+    return json;
+}
+
+static int save_presets(const AutoloadPresets *presets) {
+    char *json = serialize_presets(presets);
+    if (!json) return -1;
+    int result = ensure_dir_recursive(BASE_DATA_DIR) ? -1 : write_file_text(AUTOLOAD_PRESETS_PATH, json, strlen(json));
+    free(json);
+    return result;
+}
+
+int config_get_autoload_presets(char **json, char *default_list, size_t capacity) {
+    if (json) *json = NULL;
+    AutoloadPresets *presets = malloc(sizeof(*presets));
+    if (!presets) return -1;
+    int result = load_presets(presets);
+    if (result > 0) {
+        const AutoloadPreset *entry = find_preset(presets, presets->default_id);
+        if (default_list && strlen(entry->list) >= capacity) result = -1;
+        if (result > 0 && json && !(*json = serialize_presets(presets))) result = -1;
+        if (result > 0 && default_list) strcpy(default_list, entry->list);
+    }
+    free(presets);
+    return result;
+}
+
+/* A legacy list update still edits the configured startup sequence. */
+static int save_default_autoload(char *csv) {
+    AutoloadPresets *presets = malloc(sizeof(*presets));
+    if (!presets) return -1;
+    int result = load_presets(presets);
+    if (!result) result = save_csv(AUTOLOAD_CONFIG_PATH, csv);
+    else if (result > 0) {
+        if (preset_list_normalize(csv)) result = CONFIG_INVALID;
+        else {
+            strcpy(find_preset(presets, presets->default_id)->list, csv);
+            result = save_presets(presets);
+        }
+    }
+    free(presets);
+    return result;
+}
+
+typedef struct {
+    unsigned seen;
+    int values[SETTING_COUNT], allocation_failed;
+    char autoload[LIST_CAPACITY], favorites[LIST_CAPACITY];
+    AutoloadPresets *presets;
+} Update;
 static int favorite_item(const char *start, const char *end, void *context) {
     Update *update = context;
     char item[LIST_CAPACITY];
@@ -183,6 +345,7 @@ static int update_member(const char *key, const char *start, const char *end, vo
     for (; index < SETTING_COUNT; index++) if (!strcmp(key, setting_keys[index])) break;
     if (!strcmp(key, "AUTOLOAD_LIST")) index = AUTOLOAD_LIST_INDEX;
     else if (!strcmp(key, "FAVORITES")) index = FAVORITES_INDEX;
+    else if (!strcmp(key, "AUTOLOAD_PRESETS")) index = AUTOLOAD_PRESETS_INDEX;
     if (index == AUTOLOAD_LIST_INDEX && strcmp(key, "AUTOLOAD_LIST")) return 0; /* read-only/unknown fields */
     unsigned bit = 1u << index;
     if (update->seen & bit) return -1;
@@ -198,6 +361,10 @@ static int update_member(const char *key, const char *start, const char *end, vo
         if (size == 4 && !memcmp(start, "true", 4)) update->values[index] = 1;
         else if (size == 5 && !memcmp(start, "false", 5)) update->values[index] = 0;
         else return -1;
+    } else if (index == AUTOLOAD_PRESETS_INDEX) {
+        update->presets = malloc(sizeof(*update->presets));
+        if (!update->presets) { update->allocation_failed = 1; return -1; }
+        if (parse_presets(start, end, update->presets)) return -1;
     } else {
         char *csv = index == AUTOLOAD_LIST_INDEX ? update->autoload : update->favorites;
         if (index == FAVORITES_INDEX && *start == '[') {
@@ -210,7 +377,11 @@ static int update_member(const char *key, const char *start, const char *end, vo
 }
 int config_handle_set_json(const char *json) {
     Update update = {0};
-    if (!json || json_visit_object(json, json + strlen(json), update_member, &update)) return CONFIG_INVALID;
+    if (!json || json_visit_object(json, json + strlen(json), update_member, &update) ||
+        (update.presets && (update.seen & (1u << AUTOLOAD_LIST_INDEX)))) {
+        free(update.presets);
+        return update.allocation_failed ? -1 : CONFIG_INVALID;
+    }
     pthread_mutex_lock(&config_mutex);
     PldmgrConfig cfg;
     int result = read_config(&cfg);
@@ -220,10 +391,12 @@ int config_handle_set_json(const char *json) {
     /* Validate the entire request before any write. Individual files publish
      * atomically; on I/O failure prior successful file publications remain.
      * Lists go first, enabled/settings last: never enable an unsaved new list. */
-    if (!result && (update.seen & (1u << AUTOLOAD_LIST_INDEX))) result = save_csv(AUTOLOAD_CONFIG_PATH, update.autoload);
+    if (!result && (update.seen & (1u << AUTOLOAD_LIST_INDEX))) result = save_default_autoload(update.autoload);
+    if (!result && update.presets) result = save_presets(update.presets);
     if (!result && (update.seen & (1u << FAVORITES_INDEX))) result = save_csv(FAVORITES_CONFIG_PATH, update.favorites);
     if (!result && (update.seen & ((1u << SETTING_COUNT) - 1))) result = write_config(&cfg);
     pthread_mutex_unlock(&config_mutex);
+    free(update.presets);
     if (!result && (update.seen & 1) && !update.values[0]) pldmgr_autoload_abort();
     return result;
 }
@@ -284,12 +457,47 @@ int config_save_favorites_csv(const char *csv) {
     int result = save_csv(FAVORITES_CONFIG_PATH, csv);
     pthread_mutex_unlock(&config_mutex); return result;
 }
+
+/* A removed or replaced slot must be updated in every preset. */
+static int remap_autoload_presets(const char *old_key, const char *new_key) {
+    AutoloadPresets *presets = malloc(sizeof(*presets));
+    if (!presets) return -1;
+    int result = load_presets(presets), changed = 0;
+    if (result <= 0) goto done;
+    for (size_t i = 0; i < presets->count; i++) {
+        char output[LIST_CAPACITY] = "", *save = NULL;
+        size_t used = 0;
+        char *list = presets->entries[i].list;
+        for (char *entry = strtok_r(list, ",", &save); entry; entry = strtok_r(NULL, ",", &save)) {
+            const char *value = entry;
+            if (!strcmp(entry, old_key)) { changed = 1; value = new_key; }
+            if (!value || !*value) continue;
+            size_t length = strlen(value);
+            if (used + (used != 0) + length >= sizeof(output)) { result = -1; goto done; }
+            if (used) output[used++] = ',';
+            memcpy(output + used, value, length + 1);
+            used += length;
+        }
+        strcpy(list, output);
+        if (preset_list_normalize(list)) { result = -1; goto done; }
+    }
+    if (changed && save_presets(presets)) result = -1;
+done:
+    free(presets);
+    return result;
+}
+
 int config_update_list_entry(const char *path, const char *old_key, const char *new_key) {
     if (!path || !old_key || !old_key[0] || strpbrk(old_key, ",\r\n") ||
         strlen(old_key) >= LIST_CAPACITY ||
         (new_key && (strlen(new_key) >= LIST_CAPACITY || strpbrk(new_key, ",\r\n")))) return -1;
     pthread_mutex_lock(&config_mutex);
     char *old = NULL; size_t size = 0; int result = -1;
+    if (!strcmp(path, AUTOLOAD_CONFIG_PATH)) {
+        result = remap_autoload_presets(old_key, new_key);
+        if (result) { result = result > 0 ? 0 : -1; goto done; }
+        result = -1;
+    }
     if (read_file_text(path, &old, &size)) { result = errno == ENOENT ? 0 : -1; goto done; }
     if (size > CONFIG_LIMIT || memchr(old, 0, size)) goto done;
     size_t capacity = size + 1;

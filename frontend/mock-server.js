@@ -108,6 +108,9 @@ let autoloadStatus = {
 };
 
 const autoloadList = autoloadStatus.list.split(',');
+let mockAutoloadEnabled = true;
+let mockAutoloadList = 'local/goldhen,local/etahen';
+let mockAutoloadPresets = null;
 let simulationTicks = 0;
 
 setInterval(() => {
@@ -195,8 +198,9 @@ app.get('/get_config', (req, res) => {
   res.json({
     AUTOLOAD_RETURN_TO_DASHBOARD: false,
     AUTOLOAD_RETURN_HOME: false,
-    AUTOLOAD_ENABLED: true,
-    AUTOLOAD_LIST: "goldhen_v2.4b17.elf,etaHEN_1.8.elf",
+    AUTOLOAD_ENABLED: mockAutoloadEnabled,
+    AUTOLOAD_LIST: mockAutoloadPresets?.presets.find(preset => preset.id === mockAutoloadPresets.defaultId).list ?? mockAutoloadList,
+    AUTOLOAD_PRESETS: mockAutoloadPresets,
     LAST_REPOSITORY_UPDATE: lastRepositoryUpdate,
     AUTO_INSTALL_APP: true,
     MULTI_SOURCES_ENABLED: true
@@ -306,7 +310,31 @@ app.post('/repository_install', (req, res) => {
   res.json({ ok: true, message: `Installed ${filename}` });
 });
 
+function validMockPresets(value) {
+  if (!Array.isArray(value?.presets) || value.presets.length < 1 || value.presets.length > 8) return false;
+  const ids = new Set();
+  for (const preset of value.presets) {
+    if (typeof preset?.id !== 'string' || !/^[a-z0-9_-]{1,32}$/i.test(preset.id) || ids.has(preset.id) ||
+        !validAppearanceText(preset.name, 192) || (!preset.name && preset.id !== 'default') ||
+        !validAppearanceText(preset.list, 4095)) return false;
+    if (preset.list.split(',').some(entry => Buffer.byteLength(entry) > 511 ||
+        (entry.startsWith('!') && (!/^!\d+$/.test(entry) || Number(entry.slice(1)) > 3600000)))) return false;
+    ids.add(preset.id);
+  }
+  return ids.has(value.defaultId) && Buffer.byteLength(JSON.stringify(value)) <= 48 * 1024;
+}
+
 app.post('/set_config', (req, res) => {
+  const { AUTOLOAD_ENABLED: enabled, AUTOLOAD_LIST: list, AUTOLOAD_PRESETS: presets } = req.body || {};
+  if ((enabled !== undefined && typeof enabled !== 'boolean') ||
+      (list !== undefined && !validAppearanceText(list, 4095)) ||
+      (presets !== undefined && (list !== undefined || !validMockPresets(presets)))) return res.sendStatus(400);
+  if (enabled !== undefined) mockAutoloadEnabled = enabled;
+  if (presets) mockAutoloadPresets = presets;
+  if (list !== undefined) {
+    if (mockAutoloadPresets) mockAutoloadPresets.presets.find(preset => preset.id === mockAutoloadPresets.defaultId).list = list;
+    else mockAutoloadList = list;
+  }
   console.log('Received Config:', req.body);
   logs.push(`[PLDMGR] Config updated: ${JSON.stringify(req.body)}`);
   res.send('OK');
@@ -321,7 +349,11 @@ app.post(/^\/loadpayload:(.*)/, (req, res) => {
 app.post('/manage\\:delete', (req, res) => {
   const { slot, filename } = req.query;
   for (const item of mockItems) {
-    if (item.slot === slot || item.filename === filename) mockAppearances.delete(item.slot);
+    if (item.slot !== slot && item.filename !== filename) continue;
+    mockAppearances.delete(item.slot);
+    const removeItem = list => list.split(',').filter(key => key !== item.slot && key !== item.filename).join(',');
+    mockAutoloadList = removeItem(mockAutoloadList);
+    for (const preset of mockAutoloadPresets?.presets || []) preset.list = removeItem(preset.list);
   }
   mockItems = mockItems.filter(item => item.slot !== slot && item.filename !== filename);
   logs.push(`[PLDMGR] Deleted payload: ${slot || filename}`);

@@ -1,5 +1,5 @@
 import { saveConfigOnExit } from '../../utils/mutationRequest'
-import React, { useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react'
+import React, { useState, useEffect, useId, useMemo, useCallback, useSyncExternalStore } from 'react'
 import { RefreshCw, Loader2, ArrowLeft, ArrowRight, Activity, Zap, ChevronUp, ChevronDown, Trash2, Globe } from 'lucide-react'
 import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag } from '../../utils/helpers'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,8 @@ import Modal from '../ui/Modal'
 import { createAutoloadEditorSession } from '../../utils/autoloadEditorSession'
 import { useRepository } from '../../contexts/RepositoryContext'
 import { isOfficialSource } from '../../utils/payloadStatus'
+
+const MAX_PRESETS = 8
 
 const AutoloadView = ({
   items = [],
@@ -20,6 +22,7 @@ const AutoloadView = ({
   setDelayModal: setDelayModalProp,
 }) => {
   const { t } = useTranslation()
+  const defaultPresetStatus = useId()
   const repoContext = useRepository()
   const getRepoEntry = repoContext?.getRepoEntry
   const findRepoEntryById = repoContext?.findRepoEntryById
@@ -28,8 +31,9 @@ const AutoloadView = ({
   const showDelayModal = delayModalProp !== undefined ? delayModalProp : localDelayModal
   const setShowDelayModal = setDelayModalProp || setLocalDelayModal
   const [customDelay, setCustomDelay] = useState('')
+  const [presetForm, setPresetForm] = useState(null)
   const [session] = useState(createAutoloadEditorSession)
-  const { initialized: isInitialized, enabled, list: autoloadList, error: saveError } =
+  const { initialized: isInitialized, enabled, list: autoloadList, presets, selectedId, defaultId, error: saveError } =
     useSyncExternalStore(session.subscribe, session.getSnapshot)
 
   useEffect(() => { session.setSave(onSaveConfig) }, [session, onSaveConfig])
@@ -155,6 +159,29 @@ const AutoloadView = ({
   )
 
   const handleToggle = val => session.edit({ enabled: val })
+  const selectedPreset = presets?.find(preset => preset.id === selectedId)
+  const presetName = preset => preset?.name || t("autoload.presets.original", "Original sequence")
+  const duplicateName = presetForm && presets?.some(preset => preset.id !== presetForm.id &&
+    presetName(preset).toLowerCase() === presetForm.name.trim().toLowerCase())
+  const savePresetName = event => {
+    event.preventDefault()
+    const name = presetForm.name.trim()
+    if (!name || duplicateName) return
+    if (presetForm.id) {
+      session.edit(state => ({ persistPresets: true, presets: state.presets.map(preset =>
+        preset.id === presetForm.id ? { ...preset, name } : preset) }))
+    } else {
+      session.edit(state => {
+        if (state.presets.length >= MAX_PRESETS) return {}
+        let index = 1
+        while (state.presets.some(preset => preset.id === `preset-${index}`)) index++
+        const id = `preset-${index}`
+        return { persistPresets: true, selectedId: id, presets: [...state.presets, { id, name, list: [] }] }
+      })
+      setSubView('list')
+    }
+    setPresetForm(null)
+  }
 
   const addPayload = (slotKey) => {
     const latest = session.getSnapshot().list
@@ -185,6 +212,60 @@ const AutoloadView = ({
       <button onClick={() => session.retry()} className="px-4 py-2 rounded-xl bg-white/10">
         {t("active_processes.retry", "Retry")}
       </button>
+    </div>
+  )
+
+  const presetControls = presets && (
+    <div className="glass-panel mb-4 shrink-0 space-y-3 rounded-2xl border border-white/10 p-3 md:p-4">
+      <div className="flex flex-wrap items-end gap-2 md:gap-3">
+        <label className="flex min-w-0 grow basis-40 flex-col gap-1 text-xs font-semibold text-zinc-300">
+          {t("autoload.presets.title", "Autoload preset")}
+          <select value={selectedId} aria-describedby={defaultPresetStatus} onChange={event => {
+            session.selectPreset(event.target.value)
+            setPresetForm(null)
+            setSubView('list')
+          }} className="min-w-0 rounded-lg border border-white/10 bg-[#121214] px-3 py-2 text-sm text-white">
+            {presets.map(preset => (
+              <option key={preset.id} value={preset.id}>
+                {preset.id === defaultId ? '✓ ' : ''}{presetName(preset)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={presets.length >= MAX_PRESETS} onClick={() => setPresetForm({ name: '' })}
+          className="rounded-lg bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/20 disabled:opacity-40">
+          {t("autoload.presets.create", "New preset")}
+        </button>
+        <button type="button" onClick={() => setPresetForm({ id: selectedId, name: presetName(selectedPreset) })}
+          className="rounded-lg bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/20">
+          {t("autoload.presets.rename", "Rename preset")}
+        </button>
+        <button type="button" disabled={selectedId === defaultId} onClick={() => session.edit({ defaultId: selectedId, persistPresets: true })}
+          className="rounded-lg bg-ps-blue/20 px-3 py-2 text-sm font-bold text-sky-300 hover:bg-ps-blue/40 disabled:opacity-40">
+          {t("autoload.presets.make_default", "Set as default")}
+        </button>
+      </div>
+      <p id={defaultPresetStatus} className="break-words text-xs text-zinc-400">
+        {t("autoload.presets.default", "Startup default: {{name}}", { name: presetName(presets.find(preset => preset.id === defaultId)) })}
+      </p>
+      {presetForm && (
+        <form onSubmit={savePresetName} className="flex flex-wrap items-end gap-2 border-t border-white/10 pt-3">
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-zinc-300">
+            {t("autoload.presets.name", "Preset name")}
+            <input autoFocus type="text" maxLength={48} required value={presetForm.name}
+              onChange={event => setPresetForm({ ...presetForm, name: event.target.value })}
+              className="min-w-0 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white" />
+          </label>
+          <button type="submit" disabled={!presetForm.name.trim() || duplicateName}
+            className="rounded-lg bg-ps-blue px-3 py-2 text-sm font-bold disabled:opacity-40">
+            {t("payload_appearance.save", "Save")}
+          </button>
+          <button type="button" onClick={() => setPresetForm(null)} className="rounded-lg bg-white/10 px-3 py-2 text-sm">
+            {t("app.buttons.cancel", "Cancel")}
+          </button>
+          {duplicateName && <p role="alert" className="w-full text-xs text-red-400">{t("autoload.presets.duplicate", "A preset already uses this name.")}</p>}
+        </form>
+      )}
     </div>
   )
 
@@ -299,10 +380,11 @@ const AutoloadView = ({
           {t("autoload.sequence_title_1", "Autoload")} <span className="text-ps-blue">{t("autoload.sequence_title_2", "Sequence")}</span>
         </h2>
         <button
-          onClick={() => handleToggle(false)}
-          className="px-3.5 py-1.5 rounded-xl font-black uppercase italic tracking-wider bg-red-600/10 text-red-500 border border-red-500/30 hover:bg-red-600 hover:text-white transition-all shadow-lg text-xs shrink-0"
+          onClick={() => handleToggle(!enabled)}
+          className={cn("px-3.5 py-1.5 rounded-xl font-black uppercase italic tracking-wider border hover:text-white transition-all shadow-lg text-xs shrink-0",
+            enabled ? "bg-red-600/10 text-red-500 border-red-500/30 hover:bg-red-600" : "bg-ps-blue/20 text-sky-300 border-ps-blue/30 hover:bg-ps-blue")}
         >
-          {t("autoload.disable_btn", "Disable Autoload")}
+          {enabled ? t("autoload.disable_btn", "Disable Autoload") : t("autoload.enable_btn", "Enable Autoload")}
         </button>
       </div>
 
@@ -432,7 +514,7 @@ const AutoloadView = ({
     )
   }
 
-  if (!enabled) {
+  if (!enabled && !presets) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center space-y-8 text-center p-6 md:p-12">
         {saveNotice}
@@ -463,6 +545,7 @@ const AutoloadView = ({
   return (
     <div className="h-full flex flex-col min-h-0">
       {saveNotice}
+      {presetControls}
       <div className="flex-1 flex flex-col min-h-0">
         <div className={cn(
           "gap-8 h-full min-h-0",

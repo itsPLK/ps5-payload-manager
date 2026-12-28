@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "Profil de încărcare automată",
+  "autoload.presets.original": "Secvența inițială",
+  "autoload.presets.default": "Implicit la pornire: {{name}}",
+  "autoload.presets.make_default": "Setează ca implicit",
+  "autoload.presets.create": "Profil nou",
+  "autoload.presets.rename": "Redenumește profilul",
+  "autoload.presets.name": "Numele profilului",
+  "autoload.presets.duplicate": "Există deja un profil cu acest nume.",
+  "storage_hub.remote_management_waiting": "Deschide Payload Manager pe un PS5 conectat la rețea pentru a afișa adresa și codul QR.",
   "payload_appearance.uncategorized": "Fără categorie",
   "payload_appearance.new_category": "Categorie nouă…",
   "payload_appearance.category_name": "Numele categoriei",

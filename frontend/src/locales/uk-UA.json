@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "Профіль автозавантаження",
+  "autoload.presets.original": "Початкова послідовність",
+  "autoload.presets.default": "Профіль під час запуску: {{name}}",
+  "autoload.presets.make_default": "Зробити типовим",
+  "autoload.presets.create": "Новий профіль",
+  "autoload.presets.rename": "Перейменувати профіль",
+  "autoload.presets.name": "Назва профілю",
+  "autoload.presets.duplicate": "Профіль із такою назвою вже існує.",
+  "storage_hub.remote_management_waiting": "Відкрийте Payload Manager на PS5, підключеній до мережі, щоб побачити її адресу та QR-код.",
   "payload_appearance.uncategorized": "Без категорії",
   "payload_appearance.new_category": "Нова категорія…",
   "payload_appearance.category_name": "Назва категорії",

@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "자동 로드 프리셋",
+  "autoload.presets.original": "기존 시퀀스",
+  "autoload.presets.default": "시작 기본값: {{name}}",
+  "autoload.presets.make_default": "기본값으로 설정",
+  "autoload.presets.create": "새 프리셋",
+  "autoload.presets.rename": "프리셋 이름 변경",
+  "autoload.presets.name": "프리셋 이름",
+  "autoload.presets.duplicate": "이미 사용 중인 프리셋 이름입니다.",
+  "storage_hub.remote_management_waiting": "네트워크에 연결된 PS5에서 Payload Manager를 열면 주소와 QR 코드가 표시됩니다.",
   "payload_appearance.uncategorized": "미분류",
   "payload_appearance.new_category": "새 카테고리…",
   "payload_appearance.category_name": "카테고리 이름",

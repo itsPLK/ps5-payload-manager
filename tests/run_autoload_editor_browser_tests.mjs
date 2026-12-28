@@ -21,6 +21,7 @@ const pendingIcons = []
 let holdIcons = false
 const iconCatalog = { icons: { demo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jrlsAAAAASUVORK5CYII=' } }
 let holdAppConfig = false, holdStatus = false
+let consoleIp = '192.168.5.251'
 const fixtureItems = [
   { slot: 'local/kept-a', filename: 'a.elf', name: 'A', kind: 'local' },
   { slot: 'local/kept-b', filename: 'b.elf', name: 'B', kind: 'local' },
@@ -99,7 +100,7 @@ const vite = await createServer({ root: frontend, configFile: join(frontend, 'vi
           else json({ ...stored, FAVORITES: stored.FAVORITES || '', FAVORITES_INITIALIZED: true })
           return
         }
-        if (req.url === '/getip' || req.url === '/version') { res.end(req.url === '/getip' ? '127.0.0.1' : '0.5.2'); return }
+        if (req.url === '/getip' || req.url === '/version') { res.end(req.url === '/getip' ? consoleIp : '0.5.2'); return }
         if (req.url === '/list_payloads') { json({ items: fixtureItems, payloads: fixtureItems.map(item => item.slot) }); return }
         if (req.url === '/history_list') { json({ history: [] }); return }
         if (req.url === '/repository_payloads') {
@@ -117,8 +118,8 @@ const vite = await createServer({ root: frontend, configFile: join(frontend, 'vi
   }}] })
 await vite.listen()
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-async function eventually(condition, label) {
-  for (let i = 0; i < 200; i++) { if (await condition()) return; await wait(25) }
+async function eventually(condition, label, attempts = 200) {
+  for (let i = 0; i < attempts; i++) { if (await condition()) return; await wait(25) }
   throw new Error(label)
 }
 function releaseConfig(data = stored, status = 200) {
@@ -403,6 +404,15 @@ try {
       await eventually(() => evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.title === 'Edit Favorites')`), 'App did not render')
       try { await eventually(() => evaluate(`document.body.textContent.toLowerCase().includes('next')`), 'App payloads did not load') }
       catch (error) { throw new Error(error.message + ': ' + JSON.stringify({ requests, page: await evaluate(`({text:document.body.textContent,errors:window.__unhandledErrors})`) })) }
+      const addressText = `document.querySelector('aside [data-dashboard-address]')`
+      assert.equal(await evaluate(`${addressText}.closest('a, button')`), null, 'the sidebar address must be plain text')
+      assert.equal(await evaluate(`${addressText}.textContent.trim()`), '192.168.5.251:8084')
+      assert.equal(await evaluate(`${addressText}.nextElementSibling.querySelector('button').textContent.trim()`), 'Donate')
+      assert.equal(await evaluate(`!!document.querySelector('main section[aria-label="Remote Management"]')`), false)
+      await rpc('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId)
+      await eventually(() => evaluate(`!!document.querySelector('[data-dashboard-address] + nav')?.offsetWidth`), 'mobile address was not above the bottom navigation')
+      await rpc('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId)
+      await eventually(() => evaluate(`!!${addressText}?.offsetWidth`), 'desktop sidebar did not return')
       await click('Edit Favorites')
       const clickCard = name => evaluate(`Array.from(document.querySelectorAll('.glass-card > button')).find(b => b.textContent.toLowerCase().includes(${JSON.stringify(name.toLowerCase())})).click()`)
       // The launch/toggle button must cover the visual card padding on every side.
@@ -620,12 +630,64 @@ try {
       assert.equal(await evaluate(`document.querySelectorAll('[data-toast-container] [role="alert"]').length`), 1, 'newest notification expired along with the older ones')
       await eventually(() => evaluate(`document.querySelectorAll('[data-toast-container] > div').length === 0`), 'notification stack did not expire')
       const statusCount = await evaluate(`window.__fetchRequests.filter(url => url === '/autoload_status').length`)
+      consoleIp = '192.168.5.252'
+      await clickText('Dashboard')
+      // The displayed address refreshes when the console gets a new IP.
+      await eventually(() => evaluate(`${addressText}?.textContent.trim() === '192.168.5.252:8084'`),
+        'console address did not refresh within one polling interval', 440)
+      consoleIp = '127.0.0.1'
+      await eventually(() => evaluate(`${addressText}?.textContent.trim() === location.host`),
+        'the loopback mock did not display its live development address', 440)
       await evaluate(`window.editor.mount(false)`)
       for (const res of pendingStatuses) if (!res.destroyed) res.end(JSON.stringify({ remaining: 5, state: 'countdown' }))
       await wait(700)
       assert.equal(await evaluate(`window.__fetchRequests.filter(url => url === '/autoload_status').length`), statusCount, 'unmounted status response scheduled a new poll')
       assert.equal(await evaluate('window.__unhandledErrors.length'), 0)
-      console.log('Frontend lifecycle browser: StrictMode, editor/favorite saves, payload appearance, failure/retry, exit/unmount, countdown transitions, log scrolling and stale polling passed')
+
+      // Presets are editable while autoload is off. Browsing them does not select the startup default.
+      stored = { AUTOLOAD_ENABLED: false, AUTOLOAD_LIST: keptList, AUTOLOAD_PRESETS: null }
+      await evaluate(`window.editor.config(${JSON.stringify(stored)}); window.editor.show('autoload'); window.editor.mount(true)`)
+      await eventually(() => hasButton('New preset'), 'preset controls were missing with autoload disabled')
+      assert.equal(await hasButton('Enable Autoload'), true)
+      const fillPresetName = name => evaluate(`(() => {
+        const input = document.querySelector('input[maxlength="48"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`)
+      await clickText('New preset')
+      await fillPresetName('Maintenance')
+      await clickText('Save')
+      await eventually(() => pendingSaves.length === 1, 'new preset was not saved')
+      let presets = pendingSaves[0].update.AUTOLOAD_PRESETS
+      assert.deepEqual(presets.presets.map(({ list }) => list), [keptList, ''])
+      assert.equal(presets.defaultId, 'default')
+      assert.equal(pendingSaves[0].update.AUTOLOAD_ENABLED, false)
+      const secondId = presets.presets[1].id
+      const checkmarkedPresets = () => evaluate(`Array.from(document.querySelector('select').options).filter(option => option.text.startsWith('✓ ')).map(option => option.value)`)
+      assert.deepEqual(await checkmarkedPresets(), ['default'], 'creating a preset moved the default marker')
+      releaseSave(); await wait(50)
+      await evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.offsetParent !== null && b.textContent.includes('Next')).click()`)
+      await eventually(() => pendingSaves.length === 1, 'payload was not added to the selected preset')
+      assert.deepEqual(pendingSaves[0].update.AUTOLOAD_PRESETS.presets.map(({ list }) => list), [keptList, 'local/next'])
+      releaseSave(); await wait(50)
+      await clickText('Rename preset')
+      await fillPresetName('Maintenance 2')
+      await clickText('Save')
+      await eventually(() => pendingSaves.length === 1, 'preset rename did not save')
+      assert.equal(pendingSaves[0].update.AUTOLOAD_PRESETS.presets[1].name, 'Maintenance 2')
+      releaseSave(); await wait(50)
+      await clickText('Set as default')
+      await eventually(() => pendingSaves.length === 1, 'startup default was not saved')
+      presets = pendingSaves[0].update.AUTOLOAD_PRESETS
+      assert.equal(presets.defaultId, secondId)
+      releaseSave(); await wait(50)
+      const beforeSelection = writes.length
+      await evaluate(`(() => {const select = document.querySelector('select'); select.value = 'default'; select.dispatchEvent(new Event('change', { bubbles: true }));})()`)
+      assert.equal(await evaluate(`document.body.textContent.includes('Startup default: Maintenance 2')`), true)
+      assert.deepEqual(await checkmarkedPresets(), [secondId], 'the checkmark must follow the startup default, independently of selection')
+      await wait(50)
+      assert.equal(writes.length, beforeSelection, 'selecting a preset for editing changed the startup default')
+      console.log('Frontend lifecycle browser: autoload presets, editor/favorite saves, payload appearance, exit/unmount, countdown, and stale polling passed')
     }
   } else if (baseline) {
     await eventually(() => hasButton('Enable Autoload'), 'old editor did not reproduce premature Enable screen')

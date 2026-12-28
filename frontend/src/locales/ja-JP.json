@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "自動読み込みプリセット",
+  "autoload.presets.original": "元のシーケンス",
+  "autoload.presets.default": "起動時の既定: {{name}}",
+  "autoload.presets.make_default": "既定に設定",
+  "autoload.presets.create": "新しいプリセット",
+  "autoload.presets.rename": "プリセット名を変更",
+  "autoload.presets.name": "プリセット名",
+  "autoload.presets.duplicate": "この名前のプリセットは既にあります。",
+  "storage_hub.remote_management_waiting": "ネットワークに接続した PS5 で Payload Manager を開くと、アドレスと QR コードが表示されます。",
   "payload_appearance.uncategorized": "未分類",
   "payload_appearance.new_category": "新しいカテゴリ…",
   "payload_appearance.category_name": "カテゴリ名",

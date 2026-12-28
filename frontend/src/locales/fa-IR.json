@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "پیش‌تنظیم بارگذاری خودکار",
+  "autoload.presets.original": "ترتیب اصلی",
+  "autoload.presets.default": "پیش‌فرض هنگام راه‌اندازی: {{name}}",
+  "autoload.presets.make_default": "تنظیم به‌عنوان پیش‌فرض",
+  "autoload.presets.create": "پیش‌تنظیم جدید",
+  "autoload.presets.rename": "تغییر نام پیش‌تنظیم",
+  "autoload.presets.name": "نام پیش‌تنظیم",
+  "autoload.presets.duplicate": "این نام قبلاً استفاده شده است.",
+  "storage_hub.remote_management_waiting": "Payload Manager را روی یک PS5 متصل به شبکه باز کنید تا آدرس و کد QR آن نمایش داده شود.",
   "payload_appearance.uncategorized": "بدون دسته‌بندی",
   "payload_appearance.new_category": "دسته‌بندی جدید…",
   "payload_appearance.category_name": "نام دسته‌بندی",

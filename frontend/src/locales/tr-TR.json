@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "Otomatik yükleme profili",
+  "autoload.presets.original": "Özgün sıra",
+  "autoload.presets.default": "Başlangıç varsayılanı: {{name}}",
+  "autoload.presets.make_default": "Varsayılan olarak ayarla",
+  "autoload.presets.create": "Yeni profil",
+  "autoload.presets.rename": "Profili yeniden adlandır",
+  "autoload.presets.name": "Profil adı",
+  "autoload.presets.duplicate": "Bu adı kullanan bir profil var.",
+  "storage_hub.remote_management_waiting": "Adresi ve QR kodunu görmek için ağa bağlı bir PS5’te Payload Manager’ı açın.",
   "payload_appearance.uncategorized": "Kategorisiz",
   "payload_appearance.new_category": "Yeni kategori…",
   "payload_appearance.category_name": "Kategori adı",

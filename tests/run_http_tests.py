@@ -524,6 +524,19 @@ def config_network_tests(binary, storage):
         status, body = request("GET", "/get_config")
         config = json.loads(body)
         assert status == 200 and config["FAVORITES"] == "local/żółw" and config["AUTOLOAD_DELAY"] == 0
+        assert config["AUTOLOAD_PRESETS"] is None
+        presets = {"defaultId": "test", "presets": [{"id": "default", "name": "", "list": "local/old"},
+                                                      {"id": "test", "name": "Test", "list": "!0,local/test"}]}
+        assert request("POST", "/set_config", json.dumps({"AUTOLOAD_PRESETS": presets}))[0] == 200
+        assert request("POST", "/set_config", json.dumps({"AUTOLOAD_PRESETS": {**presets, "defaultId": "unknown"}}))[0] == 400
+        assert request("POST", "/set_config", json.dumps({"AUTOLOAD_PRESETS": presets, "AUTOLOAD_LIST": ""}))[0] == 400
+        status, body = request("GET", "/get_config")
+        assert status == 200 and json.loads(body)["AUTOLOAD_PRESETS"] == presets
+        assert json.loads(body)["AUTOLOAD_LIST"] == "!0,local/test"
+        assert request("POST", "/set_config", '{"AUTOLOAD_LIST":"local/change"}')[0] == 200
+        updated = json.loads(request("GET", "/get_config")[1])
+        assert updated["AUTOLOAD_LIST"] == "local/change"
+        assert updated["AUTOLOAD_PRESETS"]["presets"][0]["list"] == "local/old"
         server.stdin.write("\n"); server.stdin.flush()
         output, _ = server.communicate(timeout=10)
         assert server.returncode == 0, output

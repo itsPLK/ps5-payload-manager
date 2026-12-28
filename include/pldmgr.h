@@ -43,6 +43,7 @@
 
 #define MENU_VERSION "0.6.6"
 #define AUTOLOAD_CONFIG_PATH "/data/pldmgr/autoload.txt"
+#define AUTOLOAD_PRESETS_PATH "/data/pldmgr/autoload_presets.json"
 #define FAVORITES_CONFIG_PATH "/data/pldmgr/favorites.txt"
 #define PLDMGR_CONFIG_PATH "/data/pldmgr/pldmgr_config.txt"
 #define REPOSITORY_CACHE_PATH "/data/pldmgr/repository_cache.json"

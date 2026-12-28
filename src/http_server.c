@@ -1128,8 +1128,10 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         PldmgrConfig cfg;
         config_read(&cfg);
 
-        char list_buf[4096];
-        if (read_autoload_list(list_buf, sizeof(list_buf), 1) != 0)
+        char list_buf[AUTOLOAD_LIST_CAPACITY];
+        char *presets = NULL;
+        int preset_result = config_get_autoload_presets(&presets, list_buf, sizeof(list_buf));
+        if (preset_result < 0 || (!preset_result && read_autoload_list(list_buf, sizeof(list_buf), 1) != 0))
             return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR,
                                       "Autoload list is unreadable or exceeds the size limit");
 
@@ -1138,21 +1140,26 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
         int fav_exists = 0;
         char fav_buf[4096] = {0};
-        if (config_get_favorites_csv(fav_buf, sizeof(fav_buf), &fav_exists) != 0)
+        if (config_get_favorites_csv(fav_buf, sizeof(fav_buf), &fav_exists) != 0) {
+            free(presets);
             return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Favorites list is unreadable or exceeds the size limit");
+        }
         char fav_escaped[6 * 4096];
         pldmgr_json_escape(fav_buf, fav_escaped, sizeof(fav_escaped));
 
         char *resp_buf;
-        if (!alloc_response_buffer_small(&resp_buf))
+        size_t response_size = SMALL_RESPONSE_BUFFER_SIZE + (presets ? strlen(presets) : 0);
+        if (!alloc_response_buffer_sized(&resp_buf, response_size)) {
+            free(presets);
             return send_out_of_memory(conn);
-        json_format(resp_buf, SMALL_RESPONSE_BUFFER_SIZE,
-                 "{\"AUTOLOAD_ENABLED\":%s,\"AUTOLOAD_LIST\":\"%s\",\"LAST_"
+        }
+        json_format(resp_buf, response_size,
+                 "{\"AUTOLOAD_ENABLED\":%s,\"AUTOLOAD_LIST\":\"%s\",\"AUTOLOAD_PRESETS\":%s,\"LAST_"
                  "REPOSITORY_UPDATE\":%ld,"
                  "\"AUTO_BROWSER_OPEN\":%s,\"AUTOLOAD_DELAY\":%d,\"KILL_DISC_PLAYER_ON_STARTUP\":%s,"
                  "\"SCAN_USB_PAYLOADS\":%s,\"AUTO_INSTALL_APP\":%s,"
                  "\"AUTOLOAD_RETURN_TO_DASHBOARD\":%s,\"AUTOLOAD_RETURN_HOME\":%s,\"SHOW_DASHBOARD_ICONS\":%s,\"MULTI_SOURCES_ENABLED\":%s,\"PAYLOAD_API_ENABLED\":%s,\"FAVORITES\":\"%s\",\"FAVORITES_INITIALIZED\":%s}",
-                 cfg.autoload_enabled ? "true" : "false", list_escaped, cfg.last_repository_update,
+                 cfg.autoload_enabled ? "true" : "false", list_escaped, presets ? presets : "null", cfg.last_repository_update,
                  cfg.auto_browser_open ? "true" : "false", cfg.autoload_delay,
                  cfg.kill_disc_player ? "true" : "false",
                  cfg.scan_usb_payloads ? "true" : "false",
@@ -1163,6 +1170,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                  cfg.multi_sources_enabled ? "true" : "false",
                  cfg.payload_api_enabled ? "true" : "false",
                  fav_escaped, fav_exists ? "true" : "false");
+        free(presets);
         if (!resp_buf[0]) return send_serialization_error(conn, resp_buf);
         resp = create_buffer_response(strlen(resp_buf),
                                                (void *)resp_buf,

@@ -24,7 +24,7 @@ import { apiFetch, mutationFetch, saveConfigOnExit } from './utils/mutationReque
 import { useRepository } from './contexts/RepositoryContext'
 
 // Utilities
-import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag, cleanDisplayName } from './utils/helpers'
+import { cn, getConsoleDashboardUrl, isPS5, isSystemPayload, parsePayloadName, formatSourceTag, cleanDisplayName } from './utils/helpers'
 import { slug } from './utils/versions'
 import { resolveSourceDisplayName, isOfficialSource } from './utils/payloadStatus'
 import { savePayloadAppearance } from './utils/payloadAppearance'
@@ -107,7 +107,9 @@ function App() {
   const [logs, setLogs] = useState([])
   const [payloads, setPayloads] = useState([])
   const [config, setConfig] = useState({})
-  const [ip, setIp] = useState('0.0.0.0')
+  const [ip, setIp] = useState('')
+  const consoleUrl = getConsoleDashboardUrl(ip)
+  const dashboardUrl = consoleUrl || (import.meta.env.DEV && ip === '127.0.0.1' ? window.location.origin : null)
   const [loading, setLoading] = useState(false)
   const [activeLoadingPayload, setActiveLoadingPayload] = useState(null)
   const [launchHistory, setLaunchHistory] = useState([])
@@ -621,7 +623,7 @@ function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newConfig),
-      keepalive: true,
+      keepalive: !newConfig.AUTOLOAD_PRESETS,
     })
     if (success) {
       refreshConfig()
@@ -635,16 +637,29 @@ function App() {
   useEffect(() => {
     appAliveRef.current = true
     const controller = createRequestScope()
+    let ipTimer
+    const readIp = async () => {
+      const response = await apiFetch('/getip', { signal: controller.signal, cache: 'no-store' })
+      const address = (await response.text()).trim()
+      if (!response.ok || address.toLowerCase().includes('<!doctype')) throw new Error('Console IP unavailable')
+      if (!controller.aborted) setIp(address)
+    }
+    const refreshIp = async () => {
+      try {
+        await readIp()
+      } catch {
+        if (!controller.aborted) setIp('')
+      }
+      if (!controller.aborted) ipTimer = setTimeout(refreshIp, 10000)
+    }
     const init = async () => {
       let offline = false
       try {
-        const ipRes = await apiFetch('/getip', { signal: controller.signal }).then(r => r.text())
-        if (controller.aborted) return
-        if (ipRes.toLowerCase().includes('<!doctype')) offline = true
-        else setIp(ipRes)
+        await readIp()
       } catch {
         offline = true
       }
+      if (controller.aborted) return
 
       try {
         const verRes = await apiFetch('/version', { signal: controller.signal }).then(r => r.text())
@@ -660,6 +675,7 @@ function App() {
         refreshPayloads()
         refreshConfig()
         refreshHistory()
+        ipTimer = setTimeout(refreshIp, 10000)
       }
     }
     void init()
@@ -667,6 +683,7 @@ function App() {
       appAliveRef.current = false
       controller.abort()
       clearTimeout(payloadRetryRef.current)
+      clearTimeout(ipTimer)
     }
   }, [refreshConfig, refreshHistory, refreshPayloads])
 
@@ -734,6 +751,12 @@ function App() {
   if (isAutoloadActive) {
     return <AutoloadOverlay autoReturn={config.AUTOLOAD_RETURN_TO_DASHBOARD === true && !(isPS5 && config.AUTOLOAD_RETURN_HOME === true)} status={autoloadStatus} items={items} itemsLoading={loadingPayloads} onCancel={handleAbort} onFinish={handleFinish} isPS5={isPS5} />;
   }
+
+  const renderDashboardAddress = className => dashboardUrl && (
+    <span data-dashboard-address className={cn("block select-text font-mono text-zinc-400", className)}>
+      {new URL(dashboardUrl).host}
+    </span>
+  )
 
   return (
     <div className={cn(
@@ -850,6 +873,9 @@ function App() {
           </nav>
 
           <div className="pt-6 border-t border-white/5">
+            {renderDashboardAddress(cn("mb-2", sidebarExpanded
+              ? "px-4 text-sm break-all"
+              : "-mx-6 px-0.5 text-center text-[10px] break-all"))}
             <NavButton
               sidebar
               sidebarExpanded={sidebarExpanded}
@@ -865,25 +891,28 @@ function App() {
       </aside>
 
       {/* MOBILE BOTTOM NAV */}
-      <nav className={cn(
-        "fixed bottom-0 inset-x-0 z-[100] bg-black/80 border-t border-white/5 h-[calc(5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex items-center overflow-x-auto hide-scrollbar",
+      <div className={cn(
+        "fixed bottom-0 inset-x-0 z-[100] bg-black/80 border-t border-white/5 h-[calc(5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex flex-col",
         isPS5 ? "hidden" : "md:hidden"
       )}>
-        <NavButton active={view === 'dashboard'} onClick={() => navigate('dashboard')} icon={LayoutDashboard} label={t("app.nav.dashboard", "Dashboard")} mobileLabel={t("app.nav.home_mobile", "Home")} />
-        <NavButton showSeparator active={view === 'storage'} onClick={() => navigate('storage')} icon={Database} label={t("app.nav.storage", "Get Payloads")} mobileLabel={t("app.nav.manage_mobile", "Get")} />
-        <NavButton showSeparator active={view === 'autoload'} onClick={() => navigate('autoload')} icon={RefreshCw} label={t("app.nav.autoload", "Autoload")} mobileLabel={t("app.nav.auto_mobile", "Auto")} />
-        <NavButton showSeparator active={view === 'processes'} onClick={() => navigate('processes')} icon={Cpu} label={t("app.nav.processes", "Active Processes")} mobileLabel={t("app.nav.processes_mobile", "Processes")} />
-        <NavButton showSeparator active={view === 'settings'} onClick={() => navigate('settings')} icon={Settings} label={t("app.nav.settings", "Settings")} mobileLabel={t("app.nav.settings", "Settings")} />
-        <NavButton
-          showSeparator
-          active={view === 'donate'}
-          onClick={() => navigate('donate')}
-          icon={Heart}
-          label={t("app.nav.donate", "Donate")}
-          mobileLabel={t("app.nav.donate", "Donate")}
-          isDonate
-        />
-      </nav>
+        {renderDashboardAddress("shrink-0 truncate px-3 text-center text-xs leading-5")}
+        <nav className="flex min-h-0 flex-1 items-center overflow-x-auto hide-scrollbar">
+          <NavButton active={view === 'dashboard'} onClick={() => navigate('dashboard')} icon={LayoutDashboard} label={t("app.nav.dashboard", "Dashboard")} mobileLabel={t("app.nav.home_mobile", "Home")} />
+          <NavButton showSeparator active={view === 'storage'} onClick={() => navigate('storage')} icon={Database} label={t("app.nav.storage", "Get Payloads")} mobileLabel={t("app.nav.manage_mobile", "Get")} />
+          <NavButton showSeparator active={view === 'autoload'} onClick={() => navigate('autoload')} icon={RefreshCw} label={t("app.nav.autoload", "Autoload")} mobileLabel={t("app.nav.auto_mobile", "Auto")} />
+          <NavButton showSeparator active={view === 'processes'} onClick={() => navigate('processes')} icon={Cpu} label={t("app.nav.processes", "Active Processes")} mobileLabel={t("app.nav.processes_mobile", "Processes")} />
+          <NavButton showSeparator active={view === 'settings'} onClick={() => navigate('settings')} icon={Settings} label={t("app.nav.settings", "Settings")} mobileLabel={t("app.nav.settings", "Settings")} />
+          <NavButton
+            showSeparator
+            active={view === 'donate'}
+            onClick={() => navigate('donate')}
+            icon={Heart}
+            label={t("app.nav.donate", "Donate")}
+            mobileLabel={t("app.nav.donate", "Donate")}
+            isDonate
+          />
+        </nav>
+      </div>
 
       {/* MAIN CONTENT AREA */}
       <div className={cn(
@@ -898,7 +927,8 @@ function App() {
                 : "pt-6 px-6 pb-24 md:pt-8 md:px-12 md:pb-6 md:flex-1 md:min-h-0 md:overflow-hidden")
             : (isPS5
                 ? "pt-16 px-16 pb-12 flex-1 overflow-y-auto"
-                : "pt-6 px-6 pb-36 md:pt-16 md:px-16 md:pb-12 md:flex-1 md:overflow-y-auto")
+                : "pt-6 px-6 pb-36 md:pt-16 md:px-16 md:pb-12 md:flex-1 md:overflow-y-auto"),
+          view === 'settings' && "pt-5 md:pt-8"
         )}>
           <ErrorBoundary title={t("app.error.view_error", "View Render Error")} canDismiss>
           {view === 'dashboard' && (() => {
@@ -1113,7 +1143,7 @@ function App() {
               onUpload={handleUpload}
               onImportFromUsb={handleImportFromUsb}
               config={config}
-              ip={ip}
+              consoleUrl={consoleUrl}
               scrollTarget={storageScrollTarget}
               onClearScrollTarget={() => setStorageScrollTarget(null)}
               selectedPayload={selectedPayload}
@@ -1173,7 +1203,7 @@ function App() {
           {view === 'sources' && (
             <ManageSourcesView
               onBack={() => navigate('settings')}
-              ip={ip}
+              consoleUrl={consoleUrl}
               addToast={addToast}
               showConfirm={showConfirm}
             />

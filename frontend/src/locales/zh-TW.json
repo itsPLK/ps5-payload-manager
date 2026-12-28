@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "自動載入預設",
+  "autoload.presets.original": "原始順序",
+  "autoload.presets.default": "啟動預設：{{name}}",
+  "autoload.presets.make_default": "設為預設",
+  "autoload.presets.create": "新增預設",
+  "autoload.presets.rename": "重新命名預設",
+  "autoload.presets.name": "預設名稱",
+  "autoload.presets.duplicate": "已有預設使用此名稱。",
+  "storage_hub.remote_management_waiting": "在已連線至網路的 PS5 上開啟 Payload Manager，即可顯示其位址與 QR 碼。",
   "payload_appearance.uncategorized": "未分類",
   "payload_appearance.new_category": "新增類別…",
   "payload_appearance.category_name": "類別名稱",

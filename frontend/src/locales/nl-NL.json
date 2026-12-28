@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "Autoload-profiel",
+  "autoload.presets.original": "Oorspronkelijke volgorde",
+  "autoload.presets.default": "Standaard bij opstarten: {{name}}",
+  "autoload.presets.make_default": "Instellen als standaard",
+  "autoload.presets.create": "Nieuw profiel",
+  "autoload.presets.rename": "Profiel hernoemen",
+  "autoload.presets.name": "Profielnaam",
+  "autoload.presets.duplicate": "Er bestaat al een profiel met die naam.",
+  "storage_hub.remote_management_waiting": "Open Payload Manager op een PS5 die met het netwerk is verbonden om het adres en de QR-code te bekijken.",
   "payload_appearance.uncategorized": "Zonder categorie",
   "payload_appearance.new_category": "Nieuwe categorie…",
   "payload_appearance.category_name": "Categorienaam",

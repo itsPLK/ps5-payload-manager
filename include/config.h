@@ -32,13 +32,22 @@ int config_write(const PldmgrConfig *cfg);
 int config_read_bool(const char *key, int default_val);
 
 enum { CONFIG_INVALID = -2 };
+#define AUTOLOAD_LIST_CAPACITY 4096
+#define AUTOLOAD_ENTRY_LIMIT 511
+#define AUTOLOAD_ENTRY_DELAY_LIMIT_MS 3600000
+#define AUTOLOAD_PRESETS_JSON_LIMIT (48 * 1024)
+
+/* Return 1 for a preset file, 0 to use the legacy list, or -1 on failure.
+ * If requested, *json is allocated and the caller frees it. The default list
+ * and JSON come from the same file snapshot. Either output can be omitted. */
+int config_get_autoload_presets(char **json, char *default_list, size_t capacity);
 
 /* Apply a JSON config update sent from the frontend /set_config route.
  * Handles AUTOLOAD_ENABLED, AUTO_BROWSER_OPEN, AUTOLOAD_DELAY,
  * KILL_DISC_PLAYER_ON_STARTUP, SCAN_USB_PAYLOADS, AUTO_INSTALL_APP,
  * MULTI_SOURCES_ENABLED, SHOW_DASHBOARD_ICONS, AUTOLOAD_RETURN_TO_DASHBOARD,
  * AUTOLOAD_RETURN_HOME, PAYLOAD_API_ENABLED,
- * and AUTOLOAD_LIST.
+ * and AUTOLOAD_LIST or AUTOLOAD_PRESETS.
  * Booleans must be JSON booleans; delay is an integer from 0 to 3600 seconds.
  * Returns 0, CONFIG_INVALID for bad input, or -1 for persistence failure.
  * All input is validated first; each file publishes atomically, but a multi-file

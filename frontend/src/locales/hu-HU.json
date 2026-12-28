@@ -1,4 +1,13 @@
 {
+  "autoload.presets.title": "Automatikus betöltési profil",
+  "autoload.presets.original": "Eredeti sorrend",
+  "autoload.presets.default": "Indulási alapértelmezés: {{name}}",
+  "autoload.presets.make_default": "Beállítás alapértelmezettként",
+  "autoload.presets.create": "Új profil",
+  "autoload.presets.rename": "Profil átnevezése",
+  "autoload.presets.name": "Profil neve",
+  "autoload.presets.duplicate": "Már létezik ilyen nevű profil.",
+  "storage_hub.remote_management_waiting": "Az IP-cím és a QR-kód megjelenítéséhez nyisd meg a Payload Managert egy hálózathoz csatlakoztatott PS5-ön.",
   "payload_appearance.uncategorized": "Kategória nélkül",
   "payload_appearance.new_category": "Új kategória…",
   "payload_appearance.category_name": "Kategória neve",

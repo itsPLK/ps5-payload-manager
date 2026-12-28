@@ -1,16 +1,25 @@
+const csv = list => list.map(item => item === 'DELAY' ? '!1000' : item).join(',')
+const entries = value => value.split(',').filter(Boolean)
+
 function encode(state) {
-  return { AUTOLOAD_ENABLED: state.enabled,
-    AUTOLOAD_LIST: state.list.map(item => item === 'DELAY' ? '!1000' : item).join(',') }
+  if (!state.persistPresets) return { AUTOLOAD_ENABLED: state.enabled, AUTOLOAD_LIST: csv(state.list) }
+  return {
+    AUTOLOAD_ENABLED: state.enabled,
+    AUTOLOAD_PRESETS: {
+      defaultId: state.defaultId,
+      presets: state.presets.map(({ id, name, list }) => ({ id, name, list: csv(list) })),
+    },
+  }
 }
 function key(state) {
-  const value = encode(state)
-  return `${value.AUTOLOAD_ENABLED}:${value.AUTOLOAD_LIST}`
+  return JSON.stringify(encode(state))
 }
 
 // One editor owns its draft and serial save queue. Updates publish immediately;
 // a completed request drains the latest draft, including edits made during it.
 export function createAutoloadEditorSession() {
-  let state = { initialized: false, enabled: false, list: [], saving: false, error: false }
+  let state = { initialized: false, enabled: false, list: [], saving: false, error: false,
+    presets: null, selectedId: null, defaultId: null, persistPresets: false }
   let savedKey = null, inFlight = null, exitKey = null, save
   const listeners = new Set()
   const publish = update => {
@@ -41,17 +50,41 @@ export function createAutoloadEditorSession() {
       const valid = [true, false, 'true', 'false'].includes(config?.AUTOLOAD_ENABLED) &&
         typeof config?.AUTOLOAD_LIST === 'string'
       if (state.initialized || !valid) return
+      const { AUTOLOAD_PRESETS: saved } = config
+      let presets = null, defaultId = null, persistPresets = false
+      if (saved && Array.isArray(saved.presets) &&
+          saved.presets.every(preset => typeof preset?.id === 'string' && typeof preset?.name === 'string' && typeof preset?.list === 'string') &&
+          saved.presets.some(preset => preset.id === saved.defaultId)) {
+        presets = saved.presets.map(preset => ({ ...preset, list: entries(preset.list) }))
+        defaultId = saved.defaultId
+        persistPresets = true
+      } else if (saved === null) {
+        defaultId = 'default'
+        presets = [{ id: defaultId, name: '', list: entries(config.AUTOLOAD_LIST) }]
+      }
       state = { ...state, initialized: true, enabled: config.AUTOLOAD_ENABLED === true ||
-        config.AUTOLOAD_ENABLED === 'true', list: config.AUTOLOAD_LIST.split(',').filter(Boolean) }
+        config.AUTOLOAD_ENABLED === 'true', presets, defaultId, selectedId: defaultId, persistPresets,
+        list: presets?.find(preset => preset.id === defaultId)?.list ?? entries(config.AUTOLOAD_LIST) }
       savedKey = key(state)
       publish({})
     },
     edit(update) {
       if (!state.initialized) return
-      const next = typeof update === 'function' ? update(state) : update
+      const change = typeof update === 'function' ? update(state) : update
+      const next = { ...state, ...change }
+      if (next.presets && change.list) {
+        next.presets = next.presets.map(preset => preset.id === next.selectedId ? { ...preset, list: change.list } : preset)
+      }
+      if (next.presets) next.list = next.presets.find(preset => preset.id === next.selectedId).list
+      const changed = key(state) !== key(next)
       publish(next)
+      if (!changed) return
       exitKey = null
       void drain()
+    },
+    selectPreset(id) {
+      const preset = state.presets?.find(entry => entry.id === id)
+      if (preset) publish({ selectedId: id, list: preset.list })
     },
     retry() { if (state.initialized) void drain() },
     flush(send) {

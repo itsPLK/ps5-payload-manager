@@ -81,6 +81,37 @@ test('unsubscribe does not cancel persistence; failed exit queueing remains retr
   calls[0].resolve(true); await tick()
   assert.equal(notifications, before)
 })
+test('presets keep separate drafts, preserve legacy entries, and only change startup on explicit default selection', async () => {
+  const session = createAutoloadEditorSession(), calls = []
+  session.setSave(value => new Promise(resolve => calls.push({ value, resolve })))
+  session.initialize({ AUTOLOAD_ENABLED: false, AUTOLOAD_LIST: 'a,!1000,b', AUTOLOAD_PRESETS: null })
+  assert.equal(session.getSnapshot().defaultId, 'default')
+  assert.deepEqual(session.getSnapshot().list, ['a', '!1000', 'b'])
+  assert.equal(calls.length, 0)
+
+  session.edit(state => ({ persistPresets: true, selectedId: 'extra',
+    presets: [...state.presets, { id: 'extra', name: 'Extra', list: [] }] }))
+  session.edit({ list: ['c', '!5000'] })
+  session.selectPreset('default')
+  assert.deepEqual(session.getSnapshot().list, ['a', '!1000', 'b'])
+  session.selectPreset('extra')
+  assert.deepEqual(session.getSnapshot().list, ['c', '!5000'])
+  session.edit({ defaultId: 'extra' })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].value.AUTOLOAD_PRESETS.defaultId, 'default')
+  calls[0].resolve(true); await tick()
+  assert.deepEqual(calls[1].value, { AUTOLOAD_ENABLED: false, AUTOLOAD_PRESETS: {
+    defaultId: 'extra', presets: [{ id: 'default', name: '', list: 'a,!1000,b' }, { id: 'extra', name: 'Extra', list: 'c,!5000' }],
+  } })
+  calls[1].resolve(true); await tick()
+  session.selectPreset('default')
+  assert.equal(calls.length, 2, 'browsing another preset must not save or change startup')
+  const reloaded = createAutoloadEditorSession()
+  reloaded.initialize({ ...calls[1].value, AUTOLOAD_LIST: 'c,!5000' })
+  assert.equal(reloaded.getSnapshot().selectedId, 'extra')
+  assert.deepEqual(reloaded.getSnapshot().list, ['c', '!5000'])
+})
+
 test('request scope cancels native transport or guards stale callbacks on older browsers', () => {
   const native = createRequestScope(); native.abort()
   assert.equal(native.aborted, true); assert.equal(native.signal.aborted, true)

@@ -47,6 +47,11 @@ int config_get_favorites_csv(char *out, size_t size, int *exists) {
     *exists = 0;
     return test_json_failure ? -1 : 0;
 }
+int config_get_autoload_presets(char **json, char *default_list, size_t capacity) {
+    (void)default_list; (void)capacity;
+    if (json) *json = NULL;
+    return 0;
+}
 #endif
 AutoloadSnapshot test_autoload_snapshot={.state=AUTOLOAD_DISABLED,.remaining=-1,.remaining_ms=-1000,.delay=5};
 #ifndef PLDMGR_TEST_REAL_AUTOLOAD

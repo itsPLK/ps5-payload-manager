@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useLayoutEffect, useRef, useCallback } from 'react'
 import { CloudDownload, Upload, Package, Database, RefreshCw, Loader2, AlertTriangle, HardDrive, Usb, ChevronDown, Globe, Search, ArrowUpDown, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { QRCodeSVG } from 'qrcode.react'
 import { cn, isPS5, isIOS } from '../../utils/helpers'
 import { getPayloadStatus, resolveSourceDisplayName, isRepositoryPayloadVisible, pinUpdatesFirst } from '../../utils/payloadStatus'
 import { slug } from '../../utils/versions'
@@ -11,6 +10,7 @@ import Modal from '../ui/Modal'
 import { useRepository } from '../../contexts/RepositoryContext'
 import PayloadCard from '../ui/PayloadCard'
 import PayloadDetailPanel from '../ui/PayloadDetailPanel'
+import RemoteAccessCard from '../ui/RemoteAccessCard'
 
 const StorageHub = ({
   items = [],
@@ -22,7 +22,7 @@ const StorageHub = ({
   onUpload,
   onImportFromUsb,
   config,
-  ip,
+  consoleUrl,
   scrollTarget,
   onClearScrollTarget,
   selectedPayload: selectedPayloadProp,
@@ -785,35 +785,7 @@ const StorageHub = ({
       </section>
 
       {/* Footer Info for PS5 */}
-      {isPS5 && (
-        <div
-          className={cn(
-            "glass-card p-6 md:p-10 rounded-ps-3xl flex items-center gap-8 md:gap-12 border-white/10 bg-black/40 mt-12 md:mt-16",
-            isPS5 ? "flex-row" : "flex-col md:flex-row"
-          )}
-        >
-          <div className="flex flex-col items-center space-y-4 md:space-y-6 shrink-0">
-            <div className="bg-white p-4 md:p-6 rounded-3xl">
-              <QRCodeSVG value={`http://${ip}:8084`} size={isPS5 ? 160 : 120} level="M" />
-            </div>
-            <code className="text-white font-mono text-base md:text-lg font-black opacity-90 italic tracking-tight uppercase">
-              {ip}:8084
-            </code>
-          </div>
-          <div className="flex-1 space-y-3 md:space-y-4 text-center md:text-left">
-            <h4 className="label-caps !text-white !opacity-100 text-xl md:text-2xl tracking-widest flex items-center justify-center md:justify-start space-x-3 md:space-x-4">
-              <div className="w-1.5 h-6 md:w-2 md:h-8 bg-ps-blue rounded-full" />
-              <span>{t("storage_hub.remote_management_title", "Remote Management")}</span>
-            </h4>
-            <p className="text-lg md:text-xl text-zinc-400 leading-relaxed italic font-medium max-w-3xl">
-              {t(
-                "storage_hub.remote_management_desc",
-                "Access this dashboard from your computer or phone to manage and upload payloads directly from your local network."
-              )}
-            </p>
-          </div>
-        </div>
-      )}
+      {isPS5 && <RemoteAccessCard url={consoleUrl} />}
     </div>
   )
 }
