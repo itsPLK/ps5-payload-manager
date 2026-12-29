@@ -32,6 +32,12 @@ static int is_supported_extension(const char *path) {
     return (strcasecmp(ext, ".elf") == 0 || strcasecmp(ext, ".bin") == 0);
 }
 
+/* directories ending with .elf or .bin should not be considered as payloads */
+static int is_payload_file(const char *full_path) {
+    struct stat st;
+    return stat(full_path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 static int is_allowed_usb_path(const char *path) {
     if (!path || path[0] == '\0') return 0;
     if (strstr(path, "..")) return 0;
@@ -81,6 +87,7 @@ static int scan_usb_dir(const char *dir_path, char ***out_paths, size_t *count, 
                     if (is_supported_extension(sub_ent->d_name)) {
                         char sub_full[640];
                         snprintf(sub_full, sizeof(sub_full), "%s/%s", full, sub_ent->d_name);
+                        if (!is_payload_file(sub_full)) continue;
                         if (append_usb_path(out_paths, count, cap, sub_full) != 0) {
                             closedir(sub); closedir(d); return -1;
                         }
@@ -88,7 +95,7 @@ static int scan_usb_dir(const char *dir_path, char ***out_paths, size_t *count, 
                 }
                 closedir(sub);
             }
-        } else if (is_supported_extension(ent->d_name)) {
+        } else if (is_supported_extension(ent->d_name) && S_ISREG(st.st_mode)) {
             if (append_usb_path(out_paths, count, cap, full) != 0) { closedir(d); return -1; }
         }
     }
@@ -126,6 +133,7 @@ size_t payload_mgr_list_json(char *json_buf, size_t buf_size) {
                     if (is_supported_extension(ent->d_name)) {
                         char full[512];
                         snprintf(full, sizeof(full), "%s/%s", root_usb, ent->d_name);
+                        if (!is_payload_file(full)) continue;
                         if (append_usb_path(&usb_paths, &usb_count, &usb_cap, full) != 0) {
                             closedir(d); goto scan_failed;
                         }
