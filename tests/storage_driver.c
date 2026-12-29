@@ -158,6 +158,67 @@ int main(int argc, char **argv) {
 #ifdef LEGACY_STORAGE
     return 0;
 #else
+    /* The appearance is a slot sidecar, independent of payload metadata. */
+    static const unsigned char icon[] = {
+        137,80,78,71,13,10,26,10,0,0,0,13,'I','H','D','R',
+        0,0,0,1,0,0,0,1,8,6,0,0,0,0,0,0,0
+    };
+    unsigned char icon_read[SLOT_APPEARANCE_ICON_LIMIT];
+    int has_icon = -1;
+    CHECK(slot_set_appearance("../safe", "Bad", NULL, NULL, 0, 0, NULL, NULL) == -2);
+    CHECK(slot_set_appearance("local/missing", "Bad", NULL, NULL, 0, 0, NULL, NULL) == -3);
+    const char *linked_slot = PAYLOADS_STORAGE_DIR "/local/linked";
+    CHECK(!symlink(PAYLOADS_STORAGE_DIR "/local/safe", linked_slot));
+    CHECK(slot_set_appearance("local/linked", "Bad", NULL, NULL, 0, 0, NULL, NULL) == -3);
+    CHECK(!unlink(linked_slot));
+    CHECK(slot_set_appearance("local/safe", "a\nb", NULL, NULL, 0, 0, NULL, NULL) == -2);
+    CHECK(slot_set_appearance("local/safe", "Bad category", "a\nb", NULL, 0, 0, NULL, NULL) == -2);
+    CHECK(slot_set_appearance("local/safe", "Bad PNG", NULL, "bad", 3, 0, NULL, NULL) == -2);
+    const char *appearance_path = PAYLOADS_STORAGE_DIR "/local/safe/.appearance";
+    write_bytes(appearance_path, "incomplete record");
+    CHECK(!slot_set_appearance("local/safe", "Name only", NULL, NULL, 0, 1, &has_icon, NULL));
+    CHECK(has_icon == 0);
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_name\":\"Name only\""));
+    CHECK(!slot_set_appearance("local/safe", "Custom", NULL, icon, sizeof(icon), 0, &has_icon, NULL));
+    CHECK(has_icon == 1);
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == sizeof(icon));
+    CHECK(!symlink(PAYLOADS_STORAGE_DIR "/local/safe", linked_slot));
+    CHECK(slot_read_appearance_icon("local/linked", icon_read) == 0);
+    CHECK(!unlink(linked_slot));
+    has_icon = -1;
+    CHECK(!slot_set_appearance("local/safe", "Custom", "Utilities", NULL, 0, 1, &has_icon, NULL));
+    CHECK(has_icon == 1);
+    const char *operation = NULL;
+    fail_op="rename";fail_at=1;
+    int failed = slot_set_appearance("local/safe", "Unpublished", "Failed", NULL, 0, 0, NULL, &operation);
+    int saved_error = errno;
+    reset_fault();
+    CHECK(failed == -1 && saved_error == ENOSPC);
+    CHECK(operation && !strcmp(operation, "save the appearance file"));
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == sizeof(icon));
+    CHECK(!memcmp(icon, icon_read, sizeof(icon)));
+    CHECK(!slot_set_appearance("local/safe", "Custom Renamed", NULL, NULL, 0, 1, NULL, NULL));
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_name\":\"Custom Renamed\""));
+    CHECK(strstr(json,"\"custom_category\":\"Utilities\""));
+    CHECK(strstr(json,"\"has_custom_icon\":true"));
+    CHECK(!upload("replace",key));
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_category\":\"Utilities\""));
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == sizeof(icon));
+    CHECK(!memcmp(icon, icon_read, sizeof(icon)));
+    CHECK(!slot_set_appearance("local/safe", "", "", NULL, 0, 0, &has_icon, NULL));
+    CHECK(has_icon == 0);
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == 0);
+    CHECK(!slot_set_appearance("local/safe", "", "Category only", NULL, 0, 0, NULL, NULL));
+    CHECK(payload_mgr_list_json(json, sizeof(json)) > 0);
+    CHECK(strstr(json,"\"custom_category\":\"Category only\""));
+    CHECK(!slot_set_appearance("local/safe", "Delete Alongside Payload", "Utilities", icon, sizeof(icon), 0, NULL, NULL));
+    CHECK(!slot_delete("local/safe"));
+    seed();
+    CHECK(slot_read_appearance_icon("local/safe", icon_read) == 0);
+
     CHECK(!payload_mgr_usb_check(usb,json,sizeof(json)));CHECK(strstr(json,"exists_different"));CHECK(strstr(json,"sha256"));
     write_bytes(usb,"old bytes");CHECK(!payload_mgr_usb_check(usb,json,sizeof(json)));CHECK(strstr(json,"exists_same"));write_bytes(usb,"new bytes");
     CHECK(upload("new",key)!=0);verify("local/safe","old bytes");CHECK(!access(input,F_OK));

@@ -21,6 +21,7 @@ const pendingIcons = []
 let holdIcons = false
 const iconCatalog = { icons: { demo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jrlsAAAAASUVORK5CYII=' } }
 let holdAppConfig = false, holdStatus = false
+let consoleIp = '192.168.5.251'
 const fixtureItems = [
   { slot: 'local/kept-a', filename: 'a.elf', name: 'A', kind: 'local' },
   { slot: 'local/kept-b', filename: 'b.elf', name: 'B', kind: 'local' },
@@ -28,6 +29,11 @@ const fixtureItems = [
   { slot: 'repo/demo@bbabc123', id: 'demo', filename: 'demo.elf', kind: 'repo', version: '1.2', source_url: 'https://mirror.invalid/payloads.json' },
 ]
 const pendingReadmes = [], deletedSlots = []
+const appearanceWrites = []
+const uploads = []
+const customIcons = new Map()
+let ignoreAppearanceCategory = false
+let rejectAppearanceSave = false
 let readmeText = null
 const html = `<!doctype html><html><body><div id="root"></div><script type="module" src="/tests/${lifecycle ? 'frontendLifecycle' : 'autoloadEditor'}.browser.jsx"></script></body></html>`
 const vite = await createServer({ root: frontend, configFile: join(frontend, 'vite.config.js'),
@@ -56,6 +62,22 @@ const vite = await createServer({ root: frontend, configFile: join(frontend, 'vi
           if (readmeText === null) pendingReadmes.push(res); else res.end(readmeText)
           return
         }
+        if (req.url.startsWith('/manage:check?')) {
+          const filename = new URL(req.url, 'http://fixture').searchParams.get('filename')
+          const existing = fixtureItems.find(item => item.filename === filename) || null
+          json({ existing }); return
+        }
+        if (req.url.startsWith('/manage:upload?')) {
+          assert.equal(req.method, 'POST'); assert.equal(req.headers['x-pldmgr-request'], '1')
+          const query = new URL(req.url, 'http://fixture').searchParams
+          const filename = query.get('filename'), mode = query.get('mode')
+          const slot = 'local/' + filename.replace(/\.(elf|bin)$/i, '') + (mode === 'keep_both' ? '-2' : '')
+          const chunks = []; for await (const chunk of req) chunks.push(chunk)
+          uploads.push({ filename, mode, slot, body: Buffer.concat(chunks).toString() })
+          fixtureItems.push({ slot, filename, kind: 'local' })
+          res.setHeader('X-PLDMGR-Slot', slot)
+          res.end('OK'); return
+        }
         if (req.url.startsWith('/manage:delete?')) {
           assert.equal(req.method, 'POST'); assert.equal(req.headers['x-pldmgr-request'], '1')
           const slot = new URL(req.url, 'http://fixture').searchParams.get('slot')
@@ -63,16 +85,45 @@ const vite = await createServer({ root: frontend, configFile: join(frontend, 'vi
           const index = fixtureItems.findIndex(item => item.slot === slot)
           assert.ok(index >= 0); fixtureItems.splice(index, 1); json({ ok: true }); return
         }
+        if (req.url.startsWith('/manage:appearance?')) {
+          assert.equal(req.method, 'POST'); assert.equal(req.headers['x-pldmgr-request'], '1')
+          const query = new URL(req.url, 'http://fixture').searchParams
+          const slot = query.get('slot'), name = query.get('name'), category = query.get('category')
+          const item = fixtureItems.find(item => item.slot === slot)
+          assert.ok(item)
+          const chunks = []; for await (const chunk of req) chunks.push(chunk)
+          if (rejectAppearanceSave) {
+            res.statusCode = 404; json({ error: 'Payload slot not found' }); return
+          }
+          const body = Buffer.concat(chunks)
+          if (query.get('keep_icon') !== '1') {
+            if (body.length) customIcons.set(slot, body)
+            else customIcons.delete(slot)
+          }
+          item.custom_name = name
+          if (!ignoreAppearanceCategory) item.custom_category = category
+          item.has_custom_icon = customIcons.has(slot)
+          appearanceWrites.push({ slot, name, category })
+          if (!ignoreAppearanceCategory) res.setHeader('X-PLDMGR-Custom-Icon', item.has_custom_icon ? '1' : '0')
+          res.end('OK'); return
+        }
+        if (req.url.startsWith('/payload_icon?')) {
+          const icon = customIcons.get(new URL(req.url, 'http://fixture').searchParams.get('slot'))
+          if (!icon) res.statusCode = 404
+          else res.setHeader('Content-Type', 'image/png')
+          res.end(icon); return
+        }
         if (req.url === '/processes_list') { pendingProcesses.push(res); return }
         if (req.url === '/autoload_status') {
           if (holdStatus) pendingStatuses.push(res); else json({ remaining: -1, state: 'disabled' }); return
         }
+        if (req.url === '/autoload_clear') { res.end('OK'); return }
         if (req.url === '/get_config') {
           if (holdAppConfig) pendingAppConfigs.push(res)
           else json({ ...stored, FAVORITES: stored.FAVORITES || '', FAVORITES_INITIALIZED: true })
           return
         }
-        if (req.url === '/getip' || req.url === '/version') { res.end(req.url === '/getip' ? '127.0.0.1' : '0.5.2'); return }
+        if (req.url === '/getip' || req.url === '/version') { res.end(req.url === '/getip' ? consoleIp : '0.5.2'); return }
         if (req.url === '/list_payloads') { json({ items: fixtureItems, payloads: fixtureItems.map(item => item.slot) }); return }
         if (req.url === '/history_list') { json({ history: [] }); return }
         if (req.url === '/repository_payloads') {
@@ -90,8 +141,8 @@ const vite = await createServer({ root: frontend, configFile: join(frontend, 'vi
   }}] })
 await vite.listen()
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-async function eventually(condition, label) {
-  for (let i = 0; i < 200; i++) { if (await condition()) return; await wait(25) }
+async function eventually(condition, label, attempts = 200) {
+  for (let i = 0; i < attempts; i++) { if (await condition()) return; await wait(25) }
   throw new Error(label)
 }
 function releaseConfig(data = stored, status = 200) {
@@ -132,7 +183,12 @@ try {
   async function reload() {
     await rpc('Page.reload', {}, sessionId); await eventually(() => pending.length === 1, 'config request did not start')
   }
-  await eventually(() => pending.filter(res => !res.destroyed).length === 1, 'initial config request did not start')
+  try {
+    await eventually(() => pending.filter(res => !res.destroyed).length === 1, 'initial config request did not start')
+  } catch (error) {
+    const page = await evaluate(`({ url: location.href, text: document.body?.textContent, errors: window.__unhandledErrors })`)
+    throw new Error(error.message + ': ' + JSON.stringify({ page, requests: requests.slice(-15) }))
+  }
   if (lifecycle) {
     await wait(100) // Let StrictMode's aborted probe request leave the fixture.
     releaseConfig()
@@ -371,6 +427,15 @@ try {
       await eventually(() => evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.title === 'Edit Favorites')`), 'App did not render')
       try { await eventually(() => evaluate(`document.body.textContent.toLowerCase().includes('next')`), 'App payloads did not load') }
       catch (error) { throw new Error(error.message + ': ' + JSON.stringify({ requests, page: await evaluate(`({text:document.body.textContent,errors:window.__unhandledErrors})`) })) }
+      const addressText = `document.querySelector('aside [data-dashboard-address]')`
+      assert.equal(await evaluate(`${addressText}.closest('a, button')`), null, 'the sidebar address must be plain text')
+      assert.equal(await evaluate(`${addressText}.textContent.trim()`), '192.168.5.251:8084')
+      assert.equal(await evaluate(`${addressText}.nextElementSibling.querySelector('button').textContent.trim()`), 'Donate')
+      assert.equal(await evaluate(`!!document.querySelector('main section[aria-label="Remote Management"]')`), false)
+      await rpc('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId)
+      await eventually(() => evaluate(`!!document.querySelector('[data-dashboard-address] + nav')?.offsetWidth`), 'mobile address was not above the bottom navigation')
+      await rpc('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId)
+      await eventually(() => evaluate(`!!${addressText}?.offsetWidth`), 'desktop sidebar did not return')
       await click('Edit Favorites')
       const clickCard = name => evaluate(`Array.from(document.querySelectorAll('.glass-card > button')).find(b => b.textContent.toLowerCase().includes(${JSON.stringify(name.toLowerCase())})).click()`)
       // The launch/toggle button must cover the visual card padding on every side.
@@ -413,6 +478,153 @@ try {
       for (const res of pendingAppConfigs) res.end(JSON.stringify({ ...stored, FAVORITES: 'local/kept-a,local/next,local/kept-b', FAVORITES_INITIALIZED: true }))
       holdAppConfig = false; await wait(100)
       assert.equal(await evaluate(`localStorage.getItem('favoritePayloads')`), '["local/kept-a","local/next"]', 'stale config response replaced newer favorite edits')
+
+      // Edit a repository payload from the dashboard, then verify the same appearance on its detail page.
+      const demoCard = `Array.from(document.querySelectorAll('.glass-card')).find(card => card.textContent.includes('Example Payload'))`
+      const appearanceDialog = `document.querySelector('[role="dialog"][aria-label="Edit Payload"]')`
+      const openAppearance = () => evaluate(`${demoCard}.querySelector('button[title="Edit Payload"]').click()`)
+      const editAppearanceName = name => evaluate(`(() => {
+        const input = ${appearanceDialog}.querySelector('input[type="text"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`)
+      await click('Manage Payloads')
+      assert.equal(await evaluate(`!!document.querySelector('button[title="Manage Payloads"] .lucide-pencil')`), true, 'dashboard manage control was not a pencil')
+      await eventually(() => evaluate(`!!${demoCard}?.querySelector('button[title="Edit Payload"]')`), 'dashboard edit button missing')
+      assert.equal(await evaluate(`${demoCard}.querySelector('button[title="Edit Payload"]').nextElementSibling.title`), 'Remove Payload')
+      await openAppearance()
+      await eventually(() => evaluate(`location.hash.includes('modal=payload_appearance')`), 'editor was not added to browser history')
+      await editAppearanceName('Discarded Draft')
+      await evaluate(`history.back()`)
+      await eventually(() => evaluate(`!${appearanceDialog}`), 'Back did not dismiss the appearance editor')
+      await openAppearance()
+      assert.equal(await evaluate(`${appearanceDialog}.querySelector('input[type="text"]').value`), 'Example Payload')
+      await editAppearanceName('Custom Demo 1.2')
+      const selectCategory = value => evaluate(`(() => {
+        const select = ${appearanceDialog}.querySelector('select');
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`)
+      await selectCategory('new')
+      await evaluate(`(() => {
+        const input = ${appearanceDialog}.querySelector('input[required]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Tools I Use');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`)
+      await evaluate(`(async () => {
+        const canvas = document.createElement('canvas'); canvas.width = 200; canvas.height = 120;
+        const image = await new Promise(resolve => canvas.toBlob(resolve));
+        const transfer = new DataTransfer(); transfer.items.add(new File([image], 'custom.png', { type: 'image/png' }));
+        const input = ${appearanceDialog}.querySelector('input[type="file"]'); input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`)
+      await eventually(() => evaluate(`${appearanceDialog}.querySelector('img')?.naturalWidth === 96`), 'custom icon was not resized and previewed')
+      const beforeAppearanceSave = writes.length
+      rejectAppearanceSave = true
+      await clickText('Save')
+      await eventually(() => evaluate(`${appearanceDialog}?.querySelector('[role="alert"]')?.textContent === 'Save failed (HTTP 404). Payload slot not found'`), 'save did not display the backend error')
+      assert.equal(await evaluate(`${appearanceDialog}.querySelector('input[type="text"]').value`), 'Custom Demo 1.2', 'name draft was lost after a rejected save')
+      rejectAppearanceSave = false
+      const beforeAppearanceList = requests.filter(url => url === '/list_payloads').length
+      await clickText('Save')
+      await eventually(() => evaluate(`!${appearanceDialog} && location.hash.includes('mode=manage') && !location.hash.includes('modal=')`), 'saving did not return to manage mode')
+      const customCard = `Array.from(document.querySelectorAll('.glass-card')).find(card => card.textContent.includes('Custom Demo 1.2'))`
+      await eventually(() => evaluate(`${customCard}?.querySelector('img')?.naturalWidth === 96`), 'icon from the server did not load')
+      assert.equal(requests.filter(url => url === '/list_payloads').length, beforeAppearanceList, 'a confirmed save required another payload list request')
+      assert.deepEqual(appearanceWrites, [{ slot: 'repo/demo@bbabc123', name: 'Custom Demo 1.2', category: 'Tools I Use' }])
+      const toolsGroup = `Array.from(document.querySelectorAll('main section')).find(section => section.querySelector('h3')?.textContent === 'Tools I Use')`
+      assert.equal(await evaluate(`${toolsGroup}.contains(${customCard})`), true, 'saved category did not group the payload')
+      assert.equal(await evaluate(`localStorage.getItem('pldmgr.payload-appearance.v1')`), null, 'appearance reached browser storage')
+      assert.equal(writes.length, beforeAppearanceSave, 'appearance modified unrelated console config')
+      assert.equal(deletedSlots.length, 0, 'editing sent a delete request')
+      await evaluate(`Array.from(document.querySelectorAll('main .glass-card')).find(card => card.textContent.toLowerCase().includes('next')).querySelector('button[title="Edit Payload"]').click()`)
+      assert.equal(await evaluate(`!!${appearanceDialog}.querySelector('option[value="category:Tools I Use"]')`), true, 'previously saved category was not selectable')
+      await selectCategory('category:Tools I Use')
+      ignoreAppearanceCategory = true
+      await clickText('Save')
+      await eventually(() => evaluate(`${appearanceDialog}?.querySelector('[role="alert"]')?.textContent === 'Save failed'`), 'an ignored category was reported as saved')
+      assert.equal(await evaluate(`${appearanceDialog}.querySelector('select').value`), 'category:Tools I Use', 'category draft was discarded after failure')
+      ignoreAppearanceCategory = false
+      await clickText('Save')
+      await eventually(() => evaluate(`!${appearanceDialog} && !location.hash.includes('modal=')`), 'category assignment did not save')
+      assert.equal(await evaluate(`${toolsGroup}.querySelectorAll('.glass-card').length`), 2, 'two assigned payloads were not grouped together')
+      await click('Manage Payloads')
+      await eventually(() => evaluate(`!location.hash.includes('mode=')`), 'manage mode did not close')
+      await evaluate(`window.editor.mount(false)`)
+      await eventually(() => evaluate(`!document.querySelector('button[title="Manage Payloads"]')`), 'App did not unmount')
+      await evaluate(`window.editor.mount(true)`)
+      await eventually(() => evaluate(`!!${customCard}?.querySelector('img')?.naturalWidth`), 'saved appearance was not restored from the server')
+      assert.equal(await evaluate(`${toolsGroup}.querySelectorAll('.glass-card').length`), 2, 'category assignment was not restored from the server')
+
+      // Available payloads, the saved sequence, and the startup overlay all use the installed appearance.
+      await clickText('Autoload')
+      const availableCard = `Array.from(document.querySelectorAll('main button.glass-card')).find(card => card.offsetParent && card.textContent.includes('Custom Demo 1.2'))`
+      const sequenceCard = `Array.from(document.querySelectorAll('main div.glass-card')).find(card => card.offsetParent && card.textContent.includes('Custom Demo 1.2'))`
+      const hasCustomAppearance = card => evaluate(`(() => {
+        const row = ${card}
+        return row?.querySelector('.truncate.font-bold.leading-tight')?.textContent.trim() === 'Custom Demo 1.2' &&
+          row.querySelector('img')?.naturalWidth === 96
+      })()`)
+      await eventually(() => hasCustomAppearance(availableCard), 'available payload lost its custom name or icon')
+      const originalSequence = stored.AUTOLOAD_LIST
+      const demoSlot = 'repo/demo@bbabc123'
+      await evaluate(`${availableCard}.click()`)
+      await eventually(() => hasCustomAppearance(sequenceCard), 'sequence payload lost its custom name or icon')
+      await eventually(() => stored.AUTOLOAD_LIST === originalSequence + ',' + demoSlot, 'autoload did not save the installed slot key')
+      await evaluate(`${sequenceCard}.querySelector('button[title="Remove"]').click()`)
+      await eventually(() => stored.AUTOLOAD_LIST === originalSequence, 'test payload was not removed from the sequence')
+
+      const status = pendingStatuses.findLast(res => !res.destroyed && !res.writableEnded)
+      assert.ok(status, 'App did not request autoload status')
+      status.end(JSON.stringify({ state: 'done', remaining: 0, list: demoSlot, total: 1, done: 1, outcomes: 's' }))
+      await eventually(() => hasCustomAppearance(`document.querySelector('[data-payload-index="0"]')`), 'startup overlay lost the custom name or icon')
+      await clickText('Return to Dashboard')
+      await eventually(() => evaluate(`!!${customCard}`), 'dashboard did not return after autoload')
+
+      // Two dropped files follow the normal upload path and get separate appearance editors.
+      const startDrop = names => evaluate(`(() => {
+        window.__drop = new DataTransfer();
+        for (const name of ${JSON.stringify(names)}) window.__drop.items.add(new File(['fixture ' + name], name));
+        document.body.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: window.__drop }));
+      })()`)
+      const finishDrop = () => evaluate(`document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.__drop }))`)
+      const currentUploadName = () => evaluate(`${appearanceDialog}?.querySelector('input[type="text"]').value`)
+      await startDrop(['browser-drop.elf', 'browser-second.BIN'])
+      await eventually(() => evaluate(`document.body.textContent.includes('Drop payload files to upload')`), 'no drop overlay appeared')
+      assert.equal(await finishDrop(), false, 'dropping a file did not prevent browser navigation')
+      await eventually(async () => await currentUploadName() === 'browser drop', 'first dropped file did not open its editor')
+      assert.equal(uploads.length, 1, 'batch did not wait for the first editor')
+      assert.deepEqual(uploads[0], { filename: 'browser-drop.elf', mode: 'new', slot: 'local/browser-drop', body: 'fixture browser-drop.elf' })
+      await editAppearanceName('Dropped payload')
+      await selectCategory('category:Tools I Use')
+      await evaluate(`(async () => {
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 120;
+        const image = await new Promise(resolve => canvas.toBlob(resolve));
+        const transfer = new DataTransfer(); transfer.items.add(new File([image], 'drop-icon.png', { type: 'image/png' }));
+        const input = ${appearanceDialog}.querySelector('input[type="file"]'); input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`)
+      await eventually(() => evaluate(`${appearanceDialog}.querySelector('img')?.naturalWidth === 96`), 'upload editor did not preview the icon')
+      await clickText('Save')
+      await eventually(async () => await currentUploadName() === 'browser second', 'second dropped file did not open its editor')
+      assert.deepEqual(appearanceWrites.at(-1), { slot: 'local/browser-drop', name: 'Dropped payload', category: 'Tools I Use' })
+      assert.ok(customIcons.has('local/browser-drop'), 'upload editor did not save its icon')
+      assert.equal(uploads[1].filename, 'browser-second.BIN')
+      await clickText('Close')
+      await eventually(() => evaluate(`!${appearanceDialog} && !location.hash.includes('modal=')`), 'closing the editor did not complete the batch')
+
+      await startDrop(['browser-drop.elf'])
+      await finishDrop()
+      await eventually(() => hasButton('Keep both'), 'duplicate drop skipped the upload conflict dialog')
+      assert.equal(uploads.length, 2, 'duplicate was uploaded before the user chose')
+      await clickText('Keep both')
+      await eventually(async () => await currentUploadName() === 'browser drop', 'duplicate copy did not open its editor')
+      await editAppearanceName('Second copy')
+      await clickText('Save')
+      await eventually(() => evaluate(`!${appearanceDialog} && !location.hash.includes('modal=')`), 'duplicate appearance editor did not close')
+      assert.equal(uploads[2].mode, 'keep_both')
+      assert.equal(appearanceWrites.at(-1).slot, 'local/browser-drop-2')
+      assert.equal(fixtureItems.find(item => item.slot === 'local/browser-drop').custom_name, 'Dropped payload')
 
       // Dashboard-only icon setting persists through navigation and keeps the card dimensions.
       const cardMetrics = () => evaluate(`(() => {const card=${nextCard}, r=card.getBoundingClientRect();return {width:r.width,height:r.height,text:card.querySelector('button .flex-col').getBoundingClientRect().width}})()`)
@@ -461,6 +673,14 @@ try {
       await eventually(() => pendingReadmes.length > 0, 'details README request did not start')
       assert.equal(await hasButton('Remove Payload'), true)
       assert.equal(await hasButton('Reinstall'), false)
+      assert.equal(await evaluate(`document.querySelector('main h1').textContent.trim()`), 'Custom Demo 1.2')
+      await click('Edit Payload')
+      await clickText('Restore Defaults')
+      await clickText('Save')
+      await eventually(() => evaluate(`!${appearanceDialog} && !location.hash.includes('modal=')`), 'details editor did not close')
+      assert.equal(await evaluate(`document.querySelector('main h1').textContent.trim()`), 'Example Payload')
+      assert.deepEqual(appearanceWrites.at(-1), { slot: 'repo/demo@bbabc123', name: '', category: '' })
+      assert.equal(customIcons.has('repo/demo@bbabc123'), false, 'restoring defaults left the stored icon')
       await rpc('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId)
       await wait(50)
       assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true, 'details overflowed before README')
@@ -482,8 +702,21 @@ try {
       assert.equal(deletedSlots[0], 'repo/demo@bbabc123')
       await eventually(() => hasButton('Install'), 'details did not update after removal')
       assert.equal(await hasButton('Remove Payload'), false)
+      const removalToast = `Array.from(document.querySelectorAll('[data-toast-container] [role="status"]')).find(node => node.textContent.includes('Example Payload removed'))`
+      await eventually(() => evaluate(`${removalToast}?.classList.contains('opacity-100')`), 'deletion toast did not fade in')
+      assert.equal(await evaluate(`${removalToast}.getBoundingClientRect().height`), 66, 'one-line deletion toast did not regain its original height')
+      assert.equal(await evaluate(`${removalToast}.querySelector('button').getAttribute('aria-label')`), 'Close')
+      await evaluate(`${removalToast}.querySelector('.lucide-x').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
+      await eventually(() => evaluate(`${removalToast}?.classList.contains('opacity-0')`), 'close icon skipped the exit fade')
+      await eventually(() => evaluate(`!${removalToast}`), 'close icon did not remove the toast')
       await clickText('Back to Repository')
       const invalidUpload = () => evaluate(`(() => {const input=document.querySelector('input[type="file"]'), transfer=new DataTransfer(); transfer.items.add(new File(['invalid'],'invalid.txt',{type:'text/plain'})); input.files=transfer.files; input.dispatchEvent(new Event('change',{bubbles:true}));})()`)
+      const alertToast = `document.querySelector('[data-toast-container] [role="alert"]')`
+      await invalidUpload()
+      await eventually(() => evaluate(`${alertToast}?.classList.contains('opacity-100')`), 'upload toast did not appear')
+      await evaluate(`${alertToast}.querySelector('button span').click()`)
+      await eventually(() => evaluate(`${alertToast}?.classList.contains('opacity-0')`), 'clicking the toast body skipped the exit fade')
+      await eventually(() => evaluate(`!${alertToast}`), 'clicking the toast body did not dismiss it')
       for (let i = 0; i < 3; i++) await invalidUpload()
       await eventually(() => evaluate(`document.querySelectorAll('[data-toast-container] [role="alert"]').length === 3`), 'notification burst did not render')
       await evaluate(`window.__firstAlerts = Array.from(document.querySelectorAll('[data-toast-container] [role="alert"]')); void 0`)
@@ -497,12 +730,64 @@ try {
       assert.equal(await evaluate(`document.querySelectorAll('[data-toast-container] [role="alert"]').length`), 1, 'newest notification expired along with the older ones')
       await eventually(() => evaluate(`document.querySelectorAll('[data-toast-container] > div').length === 0`), 'notification stack did not expire')
       const statusCount = await evaluate(`window.__fetchRequests.filter(url => url === '/autoload_status').length`)
+      consoleIp = '192.168.5.252'
+      await clickText('Dashboard')
+      // The displayed address refreshes when the console gets a new IP.
+      await eventually(() => evaluate(`${addressText}?.textContent.trim() === '192.168.5.252:8084'`),
+        'console address did not refresh within one polling interval', 440)
+      consoleIp = '127.0.0.1'
+      await eventually(() => evaluate(`${addressText}?.textContent.trim() === location.host`),
+        'the loopback mock did not display its live development address', 440)
       await evaluate(`window.editor.mount(false)`)
       for (const res of pendingStatuses) if (!res.destroyed) res.end(JSON.stringify({ remaining: 5, state: 'countdown' }))
       await wait(700)
       assert.equal(await evaluate(`window.__fetchRequests.filter(url => url === '/autoload_status').length`), statusCount, 'unmounted status response scheduled a new poll')
       assert.equal(await evaluate('window.__unhandledErrors.length'), 0)
-      console.log('Frontend lifecycle browser: StrictMode, rapid editor/favorite saves, failure/retry, exit/unmount, countdown validation/transitions, log scrolling and stale polling passed')
+
+      // Presets are editable while autoload is off. Browsing them does not select the startup default.
+      stored = { AUTOLOAD_ENABLED: false, AUTOLOAD_LIST: keptList, AUTOLOAD_PRESETS: null }
+      await evaluate(`window.editor.config(${JSON.stringify(stored)}); window.editor.show('autoload'); window.editor.mount(true)`)
+      await eventually(() => hasButton('New preset'), 'preset controls were missing with autoload disabled')
+      assert.equal(await hasButton('Enable Autoload'), true)
+      const fillPresetName = name => evaluate(`(() => {
+        const input = document.querySelector('input[maxlength="48"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`)
+      await clickText('New preset')
+      await fillPresetName('Maintenance')
+      await clickText('Save')
+      await eventually(() => pendingSaves.length === 1, 'new preset was not saved')
+      let presets = pendingSaves[0].update.AUTOLOAD_PRESETS
+      assert.deepEqual(presets.presets.map(({ list }) => list), [keptList, ''])
+      assert.equal(presets.defaultId, 'default')
+      assert.equal(pendingSaves[0].update.AUTOLOAD_ENABLED, false)
+      const secondId = presets.presets[1].id
+      const checkmarkedPresets = () => evaluate(`Array.from(document.querySelector('select').options).filter(option => option.text.startsWith('✓ ')).map(option => option.value)`)
+      assert.deepEqual(await checkmarkedPresets(), ['default'], 'creating a preset moved the default marker')
+      releaseSave(); await wait(50)
+      await evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.offsetParent !== null && b.textContent.includes('Next')).click()`)
+      await eventually(() => pendingSaves.length === 1, 'payload was not added to the selected preset')
+      assert.deepEqual(pendingSaves[0].update.AUTOLOAD_PRESETS.presets.map(({ list }) => list), [keptList, 'local/next'])
+      releaseSave(); await wait(50)
+      await clickText('Rename preset')
+      await fillPresetName('Maintenance 2')
+      await clickText('Save')
+      await eventually(() => pendingSaves.length === 1, 'preset rename did not save')
+      assert.equal(pendingSaves[0].update.AUTOLOAD_PRESETS.presets[1].name, 'Maintenance 2')
+      releaseSave(); await wait(50)
+      await clickText('Set as default')
+      await eventually(() => pendingSaves.length === 1, 'startup default was not saved')
+      presets = pendingSaves[0].update.AUTOLOAD_PRESETS
+      assert.equal(presets.defaultId, secondId)
+      releaseSave(); await wait(50)
+      const beforeSelection = writes.length
+      await evaluate(`(() => {const select = document.querySelector('select'); select.value = 'default'; select.dispatchEvent(new Event('change', { bubbles: true }));})()`)
+      assert.equal(await evaluate(`document.body.textContent.includes('Startup default: Maintenance 2')`), true)
+      assert.deepEqual(await checkmarkedPresets(), [secondId], 'the checkmark must follow the startup default, independently of selection')
+      await wait(50)
+      assert.equal(writes.length, beforeSelection, 'selecting a preset for editing changed the startup default')
+      console.log('Frontend lifecycle browser: autoload presets, editor/favorite saves, payload appearance, exit/unmount, countdown, and stale polling passed')
     }
   } else if (baseline) {
     await eventually(() => hasButton('Enable Autoload'), 'old editor did not reproduce premature Enable screen')

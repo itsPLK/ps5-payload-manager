@@ -3,7 +3,7 @@ import { Zap, Usb } from 'lucide-react'
 import { cn, parsePayloadName, cleanDisplayName } from '../../utils/helpers'
 import { useTranslation } from 'react-i18next'
 
-const PayloadName = ({ path = '', version: repoVersion, className, versionClassName, stacked = false, hideIcon = false, lastUpdate = null, hideVersion = false, centered = false, displayName: metaDisplayName = null }) => {
+const PayloadName = ({ path = '', version: repoVersion, className, versionClassName, stacked = false, hideIcon = false, lastUpdate = null, hideVersion = false, centered = false, displayName: metaDisplayName = null, customName }) => {
   const { t } = useTranslation();
   const safePath = typeof path === 'string' ? path : '';
   let { displayName, version, isDelay, delaySeconds } = parsePayloadName(safePath);
@@ -21,6 +21,7 @@ const PayloadName = ({ path = '', version: repoVersion, className, versionClassN
   if (isDelay) {
     displayName = t("autoload.delay_item", "Delay ({{seconds}}s)", { seconds: delaySeconds || 1 });
   }
+  if (customName) displayName = customName;
 
   const containerRef = useRef(null);
   const textRef = useRef(null);

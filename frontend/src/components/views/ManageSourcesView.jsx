@@ -4,11 +4,11 @@ import {
   ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown,
   Lock, Globe, Loader2, AlertTriangle
 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
 import { useTranslation } from 'react-i18next'
 import { cn, isPS5 } from '../../utils/helpers'
+import RemoteAccessCard from '../ui/RemoteAccessCard'
 
-const ManageSourcesView = ({ onBack, ip, addToast, showConfirm }) => {
+const ManageSourcesView = ({ onBack, consoleUrl, addToast, showConfirm }) => {
   const { t } = useTranslation()
   const [sources, setSources] = useState([])
   const [loading, setLoading] = useState(true)
@@ -107,17 +107,8 @@ const ManageSourcesView = ({ onBack, ip, addToast, showConfirm }) => {
           </h2>
         </div>
 
-        <div className="glass-card p-10 rounded-ps-3xl border border-white/10 flex flex-col items-center gap-8">
-          <div className="bg-white p-6 rounded-3xl">
-            <QRCodeSVG value={`http://${ip}:8084`} size={180} level="M" />
-          </div>
-          <code className="text-white font-mono text-xl font-black opacity-90 italic tracking-tight uppercase">
-            {ip}:8084
-          </code>
-          <p className="text-zinc-400 text-center text-lg leading-relaxed max-w-md">
-            {t("manage_sources.ps5_description", "Open this address on your phone or PC to manage payload sources.")}
-          </p>
-        </div>
+        <RemoteAccessCard url={consoleUrl}
+          description={t("manage_sources.ps5_description", "Open this address on your phone or PC to manage payload sources.")} />
       </div>
     )
   }

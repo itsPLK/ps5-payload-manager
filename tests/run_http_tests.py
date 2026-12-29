@@ -88,6 +88,7 @@ def lifecycle_tests(port, storage, server):
             response = connection.getresponse()
             data = response.read()
             assert response.status == status, (response.status, data)
+            assert response.getheader("X-PLDMGR-Slot") == ("local/test" if status == 200 else None)
         finally:
             connection.close()
         eventually(lambda: not temporary_uploads(), "Completed upload left its temporary file")
@@ -215,7 +216,7 @@ def security_tests(port, storage, legacy=False):
     routes = ["/abort", "/autoload_clear", "/process_kill?pid=123", "/repository_refresh",
               "/repository_cache_clear", "/repository_install?id=test", "/sources_add?url=http://example.invalid",
               "/sources_remove?index=1", "/usb_move_perform?path=/mnt/usb0/test.elf",
-              "/manage:delete?slot=local/test", "/loadpayload:missing.elf",
+              "/manage:delete?slot=local/test", "/manage:appearance?slot=local/test&name=test", "/loadpayload:missing.elf",
               "/set_config", "/sources_set", "/manage:upload?filename=policy.elf",
               "/api/v1/update?id=test", "/api/v1/launch?slot=local%2Ftest", "/shutdown"]
     for route in routes:
@@ -278,6 +279,24 @@ def security_tests(port, storage, legacy=False):
         assert response.status == 413
     finally: connection.close()
     assert state()["mutations"] == before["mutations"]
+    appearance = "/manage:appearance?slot=local%2Ftest&name="
+    marker = {"X-PLDMGR-Request": "1"}
+    status, headers, _ = request("POST", appearance, headers=marker)
+    assert status == 200 and headers.get("X-PLDMGR-Custom-Icon") == "0"
+    assert request("POST", appearance + "&category=Local%20Tools", headers=marker)[0] == 200
+    status, headers, body = request("POST", appearance + "&category=" + "a" * 193, headers=marker)
+    assert status == 400 and json.loads(body)["error"] == "Invalid payload name, category, or icon"
+    assert "X-PLDMGR-Custom-Icon" not in headers
+    status, headers, _ = request("POST", appearance, body=b"\x89PNG\x00", headers=marker)
+    assert status == 200 and headers.get("X-PLDMGR-Custom-Icon") == "1"
+    assert request("POST", appearance, body=b"a" * (48 * 1024 + 1), headers=marker)[0] == 413
+    assert request("POST", "/manage:appearance?slot=local%2Fmissing&name=test", headers=marker)[0] == 404
+    status, headers, body = request("POST", appearance + "storage-full", headers=marker)
+    assert status == 500 and "X-PLDMGR-Custom-Icon" not in headers
+    assert "Could not save the appearance file (storage is full, errno " in json.loads(body)["error"]
+    status, headers, body = request("GET", "/payload_icon?slot=local%2Ftest")
+    assert status == 200 and headers.get("Content-Type") == "image/png" and headers.get("Cache-Control") == "no-store"
+    assert request("GET", "/payload_icon?slot=local%2Fmissing")[0] == 404
     # Same-origin browser requests and beacons (JSON and text/plain), legacy
     # Referer-only browsers, and explicit originless LAN clients all work.
     for headers in [{"Origin": own}, {"Referer": own + "/index.html"},
@@ -513,6 +532,19 @@ def config_network_tests(binary, storage):
         status, body = request("GET", "/get_config")
         config = json.loads(body)
         assert status == 200 and config["FAVORITES"] == "local/żółw" and config["AUTOLOAD_DELAY"] == 0
+        assert config["AUTOLOAD_PRESETS"] is None
+        presets = {"defaultId": "test", "presets": [{"id": "default", "name": "", "list": "local/old"},
+                                                      {"id": "test", "name": "Test", "list": "!0,local/test"}]}
+        assert request("POST", "/set_config", json.dumps({"AUTOLOAD_PRESETS": presets}))[0] == 200
+        assert request("POST", "/set_config", json.dumps({"AUTOLOAD_PRESETS": {**presets, "defaultId": "unknown"}}))[0] == 400
+        assert request("POST", "/set_config", json.dumps({"AUTOLOAD_PRESETS": presets, "AUTOLOAD_LIST": ""}))[0] == 400
+        status, body = request("GET", "/get_config")
+        assert status == 200 and json.loads(body)["AUTOLOAD_PRESETS"] == presets
+        assert json.loads(body)["AUTOLOAD_LIST"] == "!0,local/test"
+        assert request("POST", "/set_config", '{"AUTOLOAD_LIST":"local/change"}')[0] == 200
+        updated = json.loads(request("GET", "/get_config")[1])
+        assert updated["AUTOLOAD_LIST"] == "local/change"
+        assert updated["AUTOLOAD_PRESETS"]["presets"][0]["list"] == "local/old"
         server.stdin.write("\n"); server.stdin.flush()
         output, _ = server.communicate(timeout=10)
         assert server.returncode == 0, output

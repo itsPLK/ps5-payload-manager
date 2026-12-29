@@ -23,9 +23,9 @@ const stringToHash = (str) => {
 
 const PayloadIcon = ({ icon, name, className }) => {
   const [failedIcon, setFailedIcon] = useState(null);
-  const isDataUri = typeof icon === 'string' && icon.startsWith('data:image/');
+  const hasImage = typeof icon === 'string' && (icon.startsWith('data:image/') || icon.startsWith('/payload_icon?slot='));
 
-  if (isDataUri && failedIcon !== icon) {
+  if (hasImage && failedIcon !== icon) {
     return (
       <div className={cn("rounded-2xl overflow-hidden border border-white/10 shrink-0 bg-white/5", className)}>
         <img

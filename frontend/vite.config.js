@@ -37,6 +37,7 @@ export default defineConfig({
       '/getip': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/version': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/list_payloads': { target: 'http://127.0.0.1:8081', changeOrigin: false },
+      '/payload_icon': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/autoload_status': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/get_config': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/set_config': { target: 'http://127.0.0.1:8081', changeOrigin: false },
@@ -54,6 +55,7 @@ export default defineConfig({
       '/sources_add': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/sources_remove': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/repository_payloads': { target: 'http://127.0.0.1:8081', changeOrigin: false },
+      '/repository_icons': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/repository_refresh': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/repository_install': { target: 'http://127.0.0.1:8081', changeOrigin: false }
     }

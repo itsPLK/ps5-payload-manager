@@ -2,6 +2,8 @@ import express from 'express';
 import { mutationPolicy } from './mock-policy.js';
 import fs from 'fs';
 import path from 'path';
+import { getBaseName, isSystemPayload } from './src/utils/helpers.js';
+import { slug } from './src/utils/versions.js';
 
 const app = express();
 app.use(mutationPolicy);
@@ -32,6 +34,15 @@ app.use((req, res, next) => {
 });
 
 const PORT = 8081;
+const mockRepoUrl = 'http://localhost:8081/test_repo.json';
+const mockUsbPath = '/mnt/usb0/pldmgr/linux_loader.elf';
+let mockItems = [
+  { slot: 'local/goldhen', kind: 'local', filename: 'goldhen_v2.4b17.elf' },
+  { slot: 'local/etahen', kind: 'local', filename: 'etaHEN_1.8.elf' },
+  { slot: 'repo/kstuff', kind: 'repo', filename: 'kstuff_v1.6.7.elf', id: 'kstuff',
+    name: 'kstuff', version: 'v1.6.7', source_url: mockRepoUrl, source_name: 'Official Repository' },
+].map(item => ({ ...item, path: `/data/pldmgr/payloads/${item.slot}/${item.filename}` }));
+const mockAppearances = new Map();
 
 let logs = [
   "[PLDMGR] Mock Server initialized",
@@ -99,6 +110,9 @@ let autoloadStatus = {
 };
 
 const autoloadList = autoloadStatus.list.split(',');
+let mockAutoloadEnabled = true;
+let mockAutoloadList = 'local/goldhen,local/etahen';
+let mockAutoloadPresets = null;
 let simulationTicks = 0;
 
 setInterval(() => {
@@ -136,21 +150,46 @@ app.get('/version', (req, res) => {
 
 app.get('/list_payloads', (req, res) => {
   res.json({
-    payloads: [
-      "/data/pldmgr/goldhen_v2.4b17.elf",
-      "/data/pldmgr/etaHEN_1.8.elf",
-      "/data/pldmgr/kstuff.elf",
-      "/mnt/usb0/pldmgr/linux_loader.elf"
-    ],
-    meta: {
-      // payloads with no entry here = local/direct upload (no badge shown)
-      "kstuff.elf": {
-        source_name: "Community Payloads",
-        install_source: "repository",
-        install_source_detail: "https://example.com/community-payloads.json"
-      }
-    }
+    items: mockItems.map(item => {
+      const appearance = mockAppearances.get(item.slot);
+      return appearance ? { ...item, custom_name: appearance.name, custom_category: appearance.category,
+        has_custom_icon: Boolean(appearance.icon) } : item;
+    }),
+    usb: [mockUsbPath],
+    payloads: [...mockItems.map(item => item.path), mockUsbPath],
   });
+});
+
+app.get('/payload_icon', (req, res) => {
+  const icon = mockAppearances.get(req.query.slot)?.icon;
+  if (!icon || !mockItems.some(item => item.slot === req.query.slot)) return res.sendStatus(404);
+  res.set('Cache-Control', 'no-store').type('png').send(icon);
+});
+
+function validAppearanceText(value, maxLength) {
+  return typeof value === 'string' && Buffer.byteLength(value) <= maxLength &&
+    [...value].every(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127);
+}
+
+app.post('/manage\\:appearance', express.raw({ type: 'image/png', limit: 48 * 1024 }), (req, res) => {
+  const { slot, name, category, keep_icon } = req.query;
+  if (typeof slot !== 'string' || !/^(?:local|repo)\/[^./][^/]*$/.test(slot) || slot.includes('..') ||
+      !validAppearanceText(name, 480) || (category !== undefined && !validAppearanceText(category, 192))) {
+    return res.status(400).json({ error: 'Invalid payload name, category, or icon' });
+  }
+  if (!mockItems.some(item => item.slot === slot)) return res.status(404).json({ error: 'Payload slot not found' });
+  const png = Buffer.isBuffer(req.body) && req.body.length ? req.body : null;
+  if (png && (keep_icon === '1' || png.length < 33 ||
+      png.subarray(0, 16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
+      !png.readUInt32BE(16) || png.readUInt32BE(16) > 96 || !png.readUInt32BE(20) || png.readUInt32BE(20) > 96)) {
+    return res.status(400).json({ error: 'Invalid payload name, category, or icon' });
+  }
+  const previous = mockAppearances.get(slot);
+  const icon = keep_icon === '1' ? previous?.icon : png;
+  const assignedCategory = category ?? previous?.category;
+  if (name || icon || assignedCategory) mockAppearances.set(slot, { name, icon, category: assignedCategory });
+  else mockAppearances.delete(slot);
+  res.set('X-PLDMGR-Custom-Icon', icon ? '1' : '0').send('OK');
 });
 
 app.get('/autoload_status', (req, res) => {
@@ -161,8 +200,9 @@ app.get('/get_config', (req, res) => {
   res.json({
     AUTOLOAD_RETURN_TO_DASHBOARD: false,
     AUTOLOAD_RETURN_HOME: false,
-    AUTOLOAD_ENABLED: true,
-    AUTOLOAD_LIST: "goldhen_v2.4b17.elf,etaHEN_1.8.elf",
+    AUTOLOAD_ENABLED: mockAutoloadEnabled,
+    AUTOLOAD_LIST: mockAutoloadPresets?.presets.find(preset => preset.id === mockAutoloadPresets.defaultId).list ?? mockAutoloadList,
+    AUTOLOAD_PRESETS: mockAutoloadPresets,
     LAST_REPOSITORY_UPDATE: lastRepositoryUpdate,
     AUTO_INSTALL_APP: true,
     MULTI_SOURCES_ENABLED: true
@@ -183,7 +223,7 @@ app.get('/repository_payloads', (req, res) => {
       {
         id: 'default',
         name: 'Official Repository',
-        url: 'http://localhost:8081/test_repo.json',
+        url: mockRepoUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -210,7 +250,7 @@ app.post('/repository_refresh', (req, res) => {
       {
         id: 'default',
         name: 'Official Repository',
-        url: 'http://localhost:8081/test_repo.json',
+        url: mockRepoUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -272,7 +312,31 @@ app.post('/repository_install', (req, res) => {
   res.json({ ok: true, message: `Installed ${filename}` });
 });
 
+function validMockPresets(value) {
+  if (!Array.isArray(value?.presets) || value.presets.length < 1 || value.presets.length > 8) return false;
+  const ids = new Set();
+  for (const preset of value.presets) {
+    if (typeof preset?.id !== 'string' || !/^[a-z0-9_-]{1,32}$/i.test(preset.id) || ids.has(preset.id) ||
+        !validAppearanceText(preset.name, 192) || (!preset.name && preset.id !== 'default') ||
+        !validAppearanceText(preset.list, 4095)) return false;
+    if (preset.list.split(',').some(entry => Buffer.byteLength(entry) > 511 ||
+        (entry.startsWith('!') && (!/^!\d+$/.test(entry) || Number(entry.slice(1)) > 3600000)))) return false;
+    ids.add(preset.id);
+  }
+  return ids.has(value.defaultId) && Buffer.byteLength(JSON.stringify(value)) <= 48 * 1024;
+}
+
 app.post('/set_config', (req, res) => {
+  const { AUTOLOAD_ENABLED: enabled, AUTOLOAD_LIST: list, AUTOLOAD_PRESETS: presets } = req.body || {};
+  if ((enabled !== undefined && typeof enabled !== 'boolean') ||
+      (list !== undefined && !validAppearanceText(list, 4095)) ||
+      (presets !== undefined && (list !== undefined || !validMockPresets(presets)))) return res.sendStatus(400);
+  if (enabled !== undefined) mockAutoloadEnabled = enabled;
+  if (presets) mockAutoloadPresets = presets;
+  if (list !== undefined) {
+    if (mockAutoloadPresets) mockAutoloadPresets.presets.find(preset => preset.id === mockAutoloadPresets.defaultId).list = list;
+    else mockAutoloadList = list;
+  }
   console.log('Received Config:', req.body);
   logs.push(`[PLDMGR] Config updated: ${JSON.stringify(req.body)}`);
   res.send('OK');
@@ -285,15 +349,54 @@ app.post(/^\/loadpayload:(.*)/, (req, res) => {
 });
 
 app.post('/manage\\:delete', (req, res) => {
-  const filename = req.query.filename;
-  logs.push(`[PLDMGR] Deleted payload: ${filename}`);
+  const { slot, filename } = req.query;
+  for (const item of mockItems) {
+    if (item.slot !== slot && item.filename !== filename) continue;
+    mockAppearances.delete(item.slot);
+    const removeItem = list => list.split(',').filter(key => key !== item.slot && key !== item.filename).join(',');
+    mockAutoloadList = removeItem(mockAutoloadList);
+    for (const preset of mockAutoloadPresets?.presets || []) preset.list = removeItem(preset.list);
+  }
+  mockItems = mockItems.filter(item => item.slot !== slot && item.filename !== filename);
+  logs.push(`[PLDMGR] Deleted payload: ${slot || filename}`);
   res.send('OK');
 });
 
-app.post('/manage\\:upload', (req, res) => {
-  const filename = req.query.filename;
+function mockUploadSlot(filename) {
+  if (!validAppearanceText(filename, 255) || !/\.(elf|bin)$/i.test(filename) || filename.startsWith('.') ||
+      filename.includes('..') || filename.includes('/') || filename.includes('\\') || isSystemPayload(filename)) return null;
+  return `local/${slug(getBaseName(filename)).slice(0, 100)}`;
+}
+
+app.get('/manage\\:check', (req, res) => {
+  const slot = mockUploadSlot(req.query.filename);
+  if (!slot) return res.sendStatus(400);
+  const existing = mockItems.find(item => item.slot === slot) || null;
+  res.json({ key: slot.split('/')[1], folder_exists: Boolean(existing), existing });
+});
+
+app.post('/manage\\:upload', async (req, res) => {
+  const { filename, mode = 'new' } = req.query;
+  const baseSlot = mockUploadSlot(filename);
+  if (!baseSlot || !['new', 'replace', 'keep_both'].includes(mode)) return res.sendStatus(400);
+  const limit = 512 * 1024 * 1024;
+  if (Number(req.headers['content-length']) > limit) return res.sendStatus(413);
+  let bytes = 0;
+  // Consume the request like the native server. Mock files only exist as session metadata.
+  for await (const chunk of req) bytes += chunk.length;
+  if (!bytes) return res.sendStatus(400);
+  if (bytes > limit) return res.sendStatus(413);
+
+  let slot = baseSlot;
+  const occupied = key => mockItems.some(item => item.slot === key);
+  if (mode === 'new' && occupied(slot)) return res.sendStatus(409);
+  if (mode === 'keep_both') {
+    for (let suffix = 2; occupied(slot); suffix++) slot = `${baseSlot}-${suffix}`;
+  }
+  mockItems = mockItems.filter(item => item.slot !== slot);
+  mockItems.push({ slot, filename, kind: 'local', path: `/data/pldmgr/payloads/${slot}/${filename}` });
   logs.push(`[PLDMGR] Uploaded payload: ${filename}`);
-  res.send('OK');
+  res.set('X-PLDMGR-Slot', slot).send('OK');
 });
 
 app.post('/abort', (req, res) => {

@@ -8,12 +8,13 @@ import {
   RefreshCw,
   Globe,
   Package,
+  Upload,
   Heart,
   Menu,
   Terminal,
   X,
   Star,
-  Trash2
+  Pencil
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -24,15 +25,17 @@ import { apiFetch, mutationFetch, saveConfigOnExit } from './utils/mutationReque
 import { useRepository } from './contexts/RepositoryContext'
 
 // Utilities
-import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag } from './utils/helpers'
+import { cn, getConsoleDashboardUrl, isPS5, isSystemPayload, parsePayloadName, formatSourceTag, cleanDisplayName } from './utils/helpers'
 import { slug } from './utils/versions'
 import { resolveSourceDisplayName, isOfficialSource } from './utils/payloadStatus'
+import { savePayloadAppearance } from './utils/payloadAppearance'
 
 // UI Components
 import Toast from './components/ui/Toast'
 import Modal from './components/ui/Modal'
 import NavButton from './components/ui/NavButton'
 import PayloadButton from './components/ui/PayloadButton'
+import PayloadAppearanceEditor from './components/ui/PayloadAppearanceEditor'
 import PayloadIcon from './components/ui/PayloadIcon'
 import PayloadName from './components/ui/PayloadName'
 import LogoIcon from './components/ui/LogoIcon'
@@ -52,6 +55,8 @@ import { useHistoryNavigation, getRouteFromHash } from './hooks/useHistoryNaviga
 
 let toastSeq = 0
 
+const payloadIconUrl = (slot, revision) => `/payload_icon?slot=${encodeURIComponent(slot)}&v=${revision}`
+
 function App() {
   const { t } = useTranslation();
   const { getRepoEntry, findRepoEntryById, fetchRemote, clearCache, sources } = useRepository()
@@ -59,6 +64,9 @@ function App() {
   const [selfUpdate, setSelfUpdate] = useState(null)
   const [usbPayloads, setUsbPayloads] = useState([])
   const [uploadConflictModal, setUploadConflictModal] = useState({ show: false, file: null, folderName: '' })
+  const [uploadQueue, setUploadQueue] = useState([])
+  const [uploading, setUploading] = useState(false)
+  const [draggingFiles, setDraggingFiles] = useState(false)
   const [conflictPrompt, setConflictPrompt] = useState(null)
   const [externalLinkUrl, setExternalLinkUrl] = useState(null)
   const [installingPayloadId, setInstallingPayloadId] = useState(null)
@@ -73,6 +81,7 @@ function App() {
   })
   const [isFavoriteEditMode, setIsFavoriteEditMode] = useState(false)
   const [isManageMode, setIsManageMode] = useState(false)
+  const [editingAppearance, setEditingAppearance] = useState(null)
   const [selectedPayload, setSelectedPayload] = useState(() => {
     if (typeof window !== 'undefined' && window.location?.hash) {
       const route = getRouteFromHash(window.location.hash)
@@ -104,7 +113,9 @@ function App() {
   const [logs, setLogs] = useState([])
   const [payloads, setPayloads] = useState([])
   const [config, setConfig] = useState({})
-  const [ip, setIp] = useState('0.0.0.0')
+  const [ip, setIp] = useState('')
+  const consoleUrl = getConsoleDashboardUrl(ip)
+  const dashboardUrl = consoleUrl || (import.meta.env.DEV && ip === '127.0.0.1' ? window.location.origin : null)
   const [loading, setLoading] = useState(false)
   const [activeLoadingPayload, setActiveLoadingPayload] = useState(null)
   const [launchHistory, setLaunchHistory] = useState([])
@@ -150,6 +161,8 @@ function App() {
     setConflictPrompt,
     externalLinkUrl,
     setExternalLinkUrl,
+    editingAppearance,
+    setEditingAppearance,
   })
   const [favoritePayloads, setFavoritePayloads] = useState(() => {
     try {
@@ -252,9 +265,7 @@ function App() {
       if (!response.ok) return null
       if (options.method === 'POST') return response.text()
       try {
-        const text = await response.text()
-        if (text.toLowerCase().includes('<!doctype')) return null
-        return JSON.parse(text)
+        return await response.json()
       } catch { return null }
     } catch { return null }
   }, [])
@@ -294,6 +305,9 @@ function App() {
         source_url: it.source_url,
         source_name: it.source_name,
         name: it.name,
+        custom_name: it.custom_name,
+        custom_category: typeof it.custom_category === 'string' ? it.custom_category.trim() : '',
+        custom_icon_url: it.custom_icon_url,
         version: it.version,
         isUsb: false,
       }))
@@ -325,14 +339,26 @@ function App() {
     return list
   }, [items, usbPayloads])
 
+  const dashboardCategories = useMemo(() => {
+    const labels = new Map()
+    for (const { custom_category: label } of dashboardItems) {
+      if (label && !labels.has(label.toLowerCase())) labels.set(label.toLowerCase(), label)
+    }
+    return new Map([...labels].sort((a, b) => a[1].localeCompare(b[1])))
+  }, [dashboardItems])
+
   const payloadRetryRef = useRef(null)
   const appAliveRef = useRef(false)
   const refreshPayloads = useCallback(async function retryPayloads(retryCount = 0) {
     setLoadingPayloads(true)
-    const data = await api('/list_payloads')
+    const data = await api('/list_payloads', { cache: 'no-store' })
     if (!appAliveRef.current) return
     if (data?.items || data?.payloads) {
-      const rawItems = data.items || []
+      const revision = Date.now()
+      const rawItems = (data.items || []).map(item => item?.has_custom_icon ? {
+        ...item,
+        custom_icon_url: payloadIconUrl(item.slot, revision),
+      } : item)
       setItems(rawItems)
       setSelfUpdate(data.self || null)
 
@@ -362,6 +388,7 @@ function App() {
       }
 
       setLoadingPayloads(false)
+      return rawItems
     } else if (retryCount < 5) {
       clearTimeout(payloadRetryRef.current)
       payloadRetryRef.current = setTimeout(() => retryPayloads(retryCount + 1), 1000)
@@ -372,6 +399,39 @@ function App() {
       setLoadingPayloads(false)
     }
   }, [api, persistFavorites, replaceFavorites])
+
+  const handleSaveAppearance = async (slot, appearance) => {
+    try {
+      const response = await savePayloadAppearance(slot, appearance)
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        const status = `${t('app.toasts.save_failed', 'Save failed')} (HTTP ${response.status})`
+        return typeof data?.error === 'string' ? `${status}. ${data.error}` : status
+      }
+
+      const savedIcon = response.headers.get('X-PLDMGR-Custom-Icon')
+      if (savedIcon === '0' || savedIcon === '1') {
+        const hasCustomIcon = savedIcon === '1'
+        const revision = Date.now()
+        setItems(current => current.map(item => item?.slot === slot ? {
+          ...item,
+          custom_name: appearance.name,
+          custom_category: appearance.category,
+          has_custom_icon: hasCustomIcon,
+          custom_icon_url: hasCustomIcon ? payloadIconUrl(slot, revision) : null,
+        } : item))
+      } else {
+        const saved = (await refreshPayloads())?.find(item => item?.slot === slot)
+        if (!saved || (saved.custom_name ?? '') !== appearance.name ||
+          (saved.custom_category ?? '') !== appearance.category ||
+          (appearance.icon !== undefined && Boolean(saved.has_custom_icon) !== Boolean(appearance.icon))) return false
+      }
+      setEditingAppearance(current => current === editingAppearance ? null : current)
+      return true
+    } catch {
+      return false
+    }
+  }
 
   const refreshHistory = useCallback(async () => {
     const data = await api('/history_list')
@@ -458,41 +518,26 @@ function App() {
     )
   }
 
-  const handleUpload = async (e) => {
-    const input = e.target
-    const file = input.files?.[0]
+  const queueUploads = useCallback(files => {
+    const supported = files.filter(file => /\.(elf|bin)$/i.test(file.name))
+    if (supported.length !== files.length) {
+      addToast(t("app.toasts.unsupported_file", "Unsupported file type. Only .elf and .bin files are allowed."), 'error')
+    }
+    if (supported.length) setUploadQueue(previous => [...previous, ...supported])
+  }, [addToast, t])
+
+  const handleUpload = event => {
+    const input = event.target
+    const files = Array.from(input.files || [])
     input.value = ''
-    if (!file) return
-
-    const ext = file.name.split('.').pop().toLowerCase()
-    if (ext !== 'elf' && ext !== 'bin') {
-      addToast(
-        t("app.toasts.unsupported_file", "Unsupported file type. Only .elf and .bin files are allowed."),
-        "error"
-      )
-      return
-    }
-
-    try {
-      const res = await apiFetch(`/manage:check?filename=${encodeURIComponent(file.name)}`)
-      const data = await res.json()
-      if (data?.existing || data?.file_exists || data?.folder_exists) {
-        setUploadConflictModal({
-          show: true,
-          file,
-          folderName: data.key || data.folder_name || file.name,
-        })
-      } else {
-        performUpload(file, 'new')
-      }
-    } catch {
-      performUpload(file, 'new')
-    }
+    queueUploads(files)
   }
 
-  const performUpload = async (file, mode = 'new') => {
+  const performUpload = useCallback(async (file, mode = 'new') => {
+    setUploading(true)
     setUploadConflictModal({ show: false, file: null, folderName: '' })
-    setDownloadModal({ show: true, name: file.name, progress: 20 })
+    setDownloadModal({ show: true, name: file.name, progress: 20, upload: true })
+    let uploaded = null
     try {
       const res = await mutationFetch(
         `/manage:upload?filename=${encodeURIComponent(file.name)}&mode=${encodeURIComponent(mode)}`,
@@ -503,14 +548,36 @@ function App() {
         }
       )
       if (!res.ok) throw new Error(`${t("app.toasts.upload_failed", "Upload failed")} (${res.status})`)
+      const slot = res.headers.get('X-PLDMGR-Slot')
       setDownloadModal((prev) => ({ ...prev, progress: 100 }))
       addToast(t("app.toasts.payload_uploaded", "{{fileName}} uploaded", { fileName: file.name }))
-      refreshPayloads()
+      const installed = (await refreshPayloads())?.find(item => slot && item?.slot === slot)
+      if (installed) {
+        const { filename } = installed
+        uploaded = { slot, filename, name: parsePayloadName(filename).displayName || filename, uploaded: true }
+      }
     } catch (e) {
       addToast(e.message || t("app.toasts.upload_failed", "Upload failed"), "error")
+    } finally {
+      setDownloadModal({ show: false })
+      if (uploaded) setEditingAppearance(uploaded)
+      setUploading(false)
     }
-    setTimeout(() => setDownloadModal({ show: false }), 800)
-  }
+  }, [addToast, refreshPayloads, t])
+
+  const checkUpload = useCallback(async file => {
+    setUploading(true)
+    try {
+      const res = await apiFetch(`/manage:check?filename=${encodeURIComponent(file.name)}`)
+      const data = await res.json()
+      if (data?.existing || data?.file_exists || data?.folder_exists) {
+        setUploadConflictModal({ show: true, file, folderName: data.key || data.folder_name || file.name })
+        setUploading(false)
+        return
+      }
+    } catch { /* The upload endpoint still enforces the duplicate policy. */ }
+    await performUpload(file)
+  }, [performUpload])
 
   const handleInstall = async (p, sourceId, repoUrl, options = {}) => {
     performInstall(p, sourceId, repoUrl, options)
@@ -589,7 +656,7 @@ function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newConfig),
-      keepalive: true,
+      keepalive: !newConfig.AUTOLOAD_PRESETS,
     })
     if (success) {
       refreshConfig()
@@ -603,16 +670,29 @@ function App() {
   useEffect(() => {
     appAliveRef.current = true
     const controller = createRequestScope()
+    let ipTimer
+    const readIp = async () => {
+      const response = await apiFetch('/getip', { signal: controller.signal, cache: 'no-store' })
+      const address = (await response.text()).trim()
+      if (!response.ok || address.toLowerCase().includes('<!doctype')) throw new Error('Console IP unavailable')
+      if (!controller.aborted) setIp(address)
+    }
+    const refreshIp = async () => {
+      try {
+        await readIp()
+      } catch {
+        if (!controller.aborted) setIp('')
+      }
+      if (!controller.aborted) ipTimer = setTimeout(refreshIp, 10000)
+    }
     const init = async () => {
       let offline = false
       try {
-        const ipRes = await apiFetch('/getip', { signal: controller.signal }).then(r => r.text())
-        if (controller.aborted) return
-        if (ipRes.toLowerCase().includes('<!doctype')) offline = true
-        else setIp(ipRes)
+        await readIp()
       } catch {
         offline = true
       }
+      if (controller.aborted) return
 
       try {
         const verRes = await apiFetch('/version', { signal: controller.signal }).then(r => r.text())
@@ -628,6 +708,7 @@ function App() {
         refreshPayloads()
         refreshConfig()
         refreshHistory()
+        ipTimer = setTimeout(refreshIp, 10000)
       }
     }
     void init()
@@ -635,6 +716,7 @@ function App() {
       appAliveRef.current = false
       controller.abort()
       clearTimeout(payloadRetryRef.current)
+      clearTimeout(ipTimer)
     }
   }, [refreshConfig, refreshHistory, refreshPayloads])
 
@@ -682,6 +764,68 @@ function App() {
 
 
 
+  // Autoload owns the view until its active or completed sequence is dismissed.
+  const isAutoloadActive = autoloadStatus && Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0
+  const canDropFiles = !isOffline && !isAutoloadActive
+  const nextUpload = uploadQueue[0]
+  const uploadPaused = !canDropFiles || uploading || loading || downloadModal.show ||
+    uploadConflictModal.show || editingAppearance || confirmModal.show || conflictPrompt || externalLinkUrl || showLogs || autoloadDelayModal
+
+  useEffect(() => {
+    if (!nextUpload || uploadPaused) return
+    const timer = setTimeout(() => {
+      setUploadQueue(queue => queue.slice(1))
+      void checkUpload(nextUpload)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [nextUpload, uploadPaused, checkUpload])
+
+  useEffect(() => {
+    let dragDepth = 0
+    const isFileDrag = event => Array.from(event.dataTransfer?.types || []).includes('Files')
+    const isFileInput = event => event.target?.matches?.('input[type="file"]')
+    const reset = () => {
+      dragDepth = 0
+      setDraggingFiles(false)
+    }
+    const dragEnter = event => {
+      if (!isFileDrag(event)) return
+      dragDepth++
+      if (isFileInput(event)) return
+      event.preventDefault()
+      if (canDropFiles) setDraggingFiles(true)
+    }
+    const dragOver = event => {
+      if (!isFileDrag(event) || isFileInput(event)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = canDropFiles ? 'copy' : 'none'
+    }
+    const dragLeave = () => {
+      if (dragDepth > 0 && --dragDepth === 0) setDraggingFiles(false)
+    }
+    const drop = event => {
+      const files = Array.from(event.dataTransfer?.files || [])
+      reset()
+      if (!files.length || isFileInput(event)) return
+      event.preventDefault()
+      if (canDropFiles) queueUploads(files)
+    }
+    window.addEventListener('dragenter', dragEnter)
+    window.addEventListener('dragover', dragOver)
+    window.addEventListener('dragleave', dragLeave)
+    window.addEventListener('dragend', reset)
+    window.addEventListener('drop', drop)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('dragenter', dragEnter)
+      window.removeEventListener('dragover', dragOver)
+      window.removeEventListener('dragleave', dragLeave)
+      window.removeEventListener('dragend', reset)
+      window.removeEventListener('drop', drop)
+      window.removeEventListener('blur', reset)
+    }
+  }, [canDropFiles, queueUploads])
+
   if (isOffline) {
     return (
       <div className="min-h-screen ps5-bg text-zinc-100 font-ps5 flex flex-col items-center justify-center p-4 text-center">
@@ -694,20 +838,30 @@ function App() {
     )
   }
 
-  // Keep overlay active while remaining >= 0, including DONE state.
-  // The overlay is only dismissed when handleFinish() calls /autoload_clear,
-  // which resets remaining to -1 on the backend.
-  const isAutoloadActive = autoloadStatus && Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0;
-
   if (isAutoloadActive) {
     return <AutoloadOverlay autoReturn={config.AUTOLOAD_RETURN_TO_DASHBOARD === true && !(isPS5 && config.AUTOLOAD_RETURN_HOME === true)} status={autoloadStatus} items={items} itemsLoading={loadingPayloads} onCancel={handleAbort} onFinish={handleFinish} isPS5={isPS5} />;
   }
+
+  const renderDashboardAddress = className => dashboardUrl && (
+    <span data-dashboard-address className={cn("block select-text font-mono text-zinc-400", className)}>
+      {new URL(dashboardUrl).host}
+    </span>
+  )
 
   return (
     <div className={cn(
       "min-h-screen min-h-[100dvh] ps5-bg text-zinc-100 font-ps5 flex",
       isPS5 ? "flex-row overflow-hidden" : "flex-col md:flex-row md:overflow-hidden"
     )}>
+      {draggingFiles && !editingAppearance && (
+        <div className="pointer-events-none fixed inset-0 z-[1900] grid place-items-center bg-black/70 p-6">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-sky-300 bg-zinc-900 p-8 text-center shadow-xl">
+            <Upload aria-hidden="true" className="h-9 w-9 text-sky-300" />
+            <p className="text-xl font-bold text-white">{t("storage_hub.drop_payloads", "Drop payload files to upload")}</p>
+            <p className="font-mono text-sm text-zinc-400">.elf · .bin</p>
+          </div>
+        </div>
+      )}
       {/* Toast Container */}
       <div data-toast-container className="fixed top-4 right-4 left-4 md:top-8 md:right-8 md:left-auto md:w-[420px] z-[2000] flex flex-col space-y-3 pointer-events-none max-h-[calc(100vh-2rem)] md:max-h-[calc(100vh-4rem)] overflow-y-auto custom-scrollbar">
         {toasts.map(t => (
@@ -716,7 +870,14 @@ function App() {
       </div>
 
       {/* Modals */}
-      <Modal show={downloadModal.show} title={t("app.modals.installing.title", "Installing Payload")} onClose={() => { }}>
+      {editingAppearance && (() => {
+        const installed = dashboardItems.find(item => item.slot === editingAppearance.slot)
+        return <PayloadAppearanceEditor key={editingAppearance.slot} payload={editingAppearance}
+          appearance={{ name: installed?.custom_name, icon: installed?.custom_icon_url, category: installed?.custom_category }}
+          categories={Array.from(dashboardCategories.values())}
+          onClose={() => setEditingAppearance(null)} onSave={handleSaveAppearance} />
+      })()}
+      <Modal show={downloadModal.show} title={downloadModal.upload ? t("app.modals.overwrite.title", "Upload Payload") : t("app.modals.installing.title", "Installing Payload")} onClose={() => { }}>
         <div className="space-y-6">
           <div className="flex justify-between items-end">
             <span className="text-ps-blue font-black uppercase italic tracking-tighter text-2xl">{downloadModal.name}</span>
@@ -811,6 +972,9 @@ function App() {
           </nav>
 
           <div className="pt-6 border-t border-white/5">
+            {renderDashboardAddress(cn("mb-2", sidebarExpanded
+              ? "px-4 text-sm break-all"
+              : "-mx-6 px-0.5 text-center text-[10px] break-all"))}
             <NavButton
               sidebar
               sidebarExpanded={sidebarExpanded}
@@ -826,25 +990,28 @@ function App() {
       </aside>
 
       {/* MOBILE BOTTOM NAV */}
-      <nav className={cn(
-        "fixed bottom-0 inset-x-0 z-[100] bg-black/80 border-t border-white/5 h-[calc(5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex items-center overflow-x-auto hide-scrollbar",
+      <div className={cn(
+        "fixed bottom-0 inset-x-0 z-[100] bg-black/80 border-t border-white/5 h-[calc(5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex flex-col",
         isPS5 ? "hidden" : "md:hidden"
       )}>
-        <NavButton active={view === 'dashboard'} onClick={() => navigate('dashboard')} icon={LayoutDashboard} label={t("app.nav.dashboard", "Dashboard")} mobileLabel={t("app.nav.home_mobile", "Home")} />
-        <NavButton showSeparator active={view === 'storage'} onClick={() => navigate('storage')} icon={Database} label={t("app.nav.storage", "Get Payloads")} mobileLabel={t("app.nav.manage_mobile", "Get")} />
-        <NavButton showSeparator active={view === 'autoload'} onClick={() => navigate('autoload')} icon={RefreshCw} label={t("app.nav.autoload", "Autoload")} mobileLabel={t("app.nav.auto_mobile", "Auto")} />
-        <NavButton showSeparator active={view === 'processes'} onClick={() => navigate('processes')} icon={Cpu} label={t("app.nav.processes", "Active Processes")} mobileLabel={t("app.nav.processes_mobile", "Processes")} />
-        <NavButton showSeparator active={view === 'settings'} onClick={() => navigate('settings')} icon={Settings} label={t("app.nav.settings", "Settings")} mobileLabel={t("app.nav.settings", "Settings")} />
-        <NavButton
-          showSeparator
-          active={view === 'donate'}
-          onClick={() => navigate('donate')}
-          icon={Heart}
-          label={t("app.nav.donate", "Donate")}
-          mobileLabel={t("app.nav.donate", "Donate")}
-          isDonate
-        />
-      </nav>
+        {renderDashboardAddress("shrink-0 truncate px-3 text-center text-xs leading-5")}
+        <nav className="flex min-h-0 flex-1 items-center overflow-x-auto hide-scrollbar">
+          <NavButton active={view === 'dashboard'} onClick={() => navigate('dashboard')} icon={LayoutDashboard} label={t("app.nav.dashboard", "Dashboard")} mobileLabel={t("app.nav.home_mobile", "Home")} />
+          <NavButton showSeparator active={view === 'storage'} onClick={() => navigate('storage')} icon={Database} label={t("app.nav.storage", "Get Payloads")} mobileLabel={t("app.nav.manage_mobile", "Get")} />
+          <NavButton showSeparator active={view === 'autoload'} onClick={() => navigate('autoload')} icon={RefreshCw} label={t("app.nav.autoload", "Autoload")} mobileLabel={t("app.nav.auto_mobile", "Auto")} />
+          <NavButton showSeparator active={view === 'processes'} onClick={() => navigate('processes')} icon={Cpu} label={t("app.nav.processes", "Active Processes")} mobileLabel={t("app.nav.processes_mobile", "Processes")} />
+          <NavButton showSeparator active={view === 'settings'} onClick={() => navigate('settings')} icon={Settings} label={t("app.nav.settings", "Settings")} mobileLabel={t("app.nav.settings", "Settings")} />
+          <NavButton
+            showSeparator
+            active={view === 'donate'}
+            onClick={() => navigate('donate')}
+            icon={Heart}
+            label={t("app.nav.donate", "Donate")}
+            mobileLabel={t("app.nav.donate", "Donate")}
+            isDonate
+          />
+        </nav>
+      </div>
 
       {/* MAIN CONTENT AREA */}
       <div className={cn(
@@ -859,7 +1026,9 @@ function App() {
                 : "pt-6 px-6 pb-24 md:pt-8 md:px-12 md:pb-6 md:flex-1 md:min-h-0 md:overflow-hidden")
             : (isPS5
                 ? "pt-16 px-16 pb-12 flex-1 overflow-y-auto"
-                : "pt-6 px-6 pb-36 md:pt-16 md:px-16 md:pb-12 md:flex-1 md:overflow-y-auto")
+                : "pt-6 px-6 pb-36 md:pt-16 md:px-16 md:pb-12 md:flex-1 md:overflow-y-auto"),
+          view === 'dashboard' && (isPS5 ? "pt-10 px-10 pb-8" : "pt-5 px-5 md:pt-10 md:px-10 md:pb-8"),
+          view === 'settings' && "pt-5 md:pt-8"
         )}>
           <ErrorBoundary title={t("app.error.view_error", "View Render Error")} canDismiss>
           {view === 'dashboard' && (() => {
@@ -871,11 +1040,16 @@ function App() {
               .map(k => itemMap.get(k))
               .filter(Boolean)
             const activeFavoriteKeys = new Set(activeFavoriteItems.map(d => d.key))
-            const unfavorited = dashboardItems.filter(d => !activeFavoriteKeys.has(d.key))
-            
-            // Extract translations to variables for i18next-parser compatibility
-            const txtFavorites = t("app.dashboard.favorites", "Favorites")
-            const txtOthers = t("app.dashboard.others", "Others")
+            const showFavorites = !isManageMode && activeFavoriteItems.length > 0
+            const categoryGroups = new Map(Array.from(dashboardCategories, ([key, label]) =>
+              [`category:${key}`, { label, items: [] }]))
+            categoryGroups.set('uncategorized', { label: t("payload_appearance.uncategorized", "Uncategorized"), items: [] })
+            categoryGroups.set('usb', { label: t("storage_hub.usb_storage_title", "USB Storage"), items: [] })
+            for (const item of dashboardItems) {
+              if (isFavoriteEditMode && activeFavoriteKeys.has(item.key)) continue
+              const categoryKey = item.isUsb ? 'usb' : item.custom_category ? `category:${item.custom_category.toLowerCase()}` : 'uncategorized'
+              categoryGroups.get(categoryKey).items.push(item)
+            }
 
             const gridCols = cn(
               "grid gap-4 md:gap-6 transition-all",
@@ -927,6 +1101,8 @@ function App() {
 
               const pathProp = itemObj.isUsb ? itemObj.path : (itemObj.path || itemObj.filename || itemObj.slot || '')
               const slotOrKey = itemObj.slot || itemObj.key || itemObj.path || ''
+              const customName = itemObj.custom_name
+              const shownIcon = itemObj.custom_icon_url || icon
               const favIndex = favoritePayloads.indexOf(itemObj.key)
               const isFavorite = favIndex !== -1
 
@@ -936,24 +1112,27 @@ function App() {
                   path={pathProp}
                   itemKey={itemObj.key}
                   onClick={() => {
-                    if (isManageMode) {
-                      if (!isUsb) handleDelete(itemObj.slot || slotOrKey, displayName)
-                      return
-                    }
                     if (isFavoriteEditMode) toggleFavorite(itemObj.key)
                     else loadPayload(itemObj.isUsb ? itemObj.path : (itemObj.slot || slotOrKey), {
-                      name: displayName, path: pathProp, version, icon,
+                      name: customName || displayName, customName, path: pathProp, version, icon: shownIcon,
                       sourceName,
                     })
                   }}
-                  onDelete={() => handleDelete(itemObj.slot || slotOrKey, displayName)}
+                  onDelete={() => handleDelete(itemObj.slot || slotOrKey, customName || displayName)}
+                  onEdit={itemObj.slot ? () => setEditingAppearance({
+                    slot: itemObj.slot,
+                    name: cleanDisplayName(displayName, version || parsePayloadName(pathProp).version),
+                    icon,
+                    filename: itemObj.filename,
+                  }) : undefined}
                   isLoading={loading && activeLoadingPayload?.key === (itemObj.isUsb ? itemObj.path : (itemObj.slot || slotOrKey))}
                   sourceName={sourceName}
                   version={version}
-                  icon={icon}
+                  icon={shownIcon}
                   showIcon={config.SHOW_DASHBOARD_ICONS !== false}
                   author={author}
                   displayName={displayName}
+                  customName={customName}
                   isFavorite={isFavorite}
                   isLaunched={launchHistory.includes(itemObj.key) || launchHistory.includes(itemObj.path)}
                   isEditMode={isFavoriteEditMode}
@@ -966,19 +1145,19 @@ function App() {
             }
             return (
               <div className={cn(
-                "space-y-8 md:space-y-12 transition-all",
+                "space-y-6 md:space-y-8 transition-all",
                 isFavoriteEditMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-yellow-400/50 bg-yellow-400/5 rounded-ps-2xl" :
-                isManageMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-red-500/50 bg-red-500/5 rounded-ps-2xl" : ""
+                isManageMode ? "-m-4 md:-m-6 p-4 md:p-6 border-2 border-ps-blue/50 bg-ps-blue/5 rounded-ps-2xl" : ""
               )}>
                 <div className="flex items-center justify-between">
                   <h2 className={cn(
                     "text-4xl font-extrabold tracking-tight",
-                    isFavoriteEditMode ? "text-yellow-400" : isManageMode ? "text-red-500" : "text-white"
+                    isFavoriteEditMode ? "text-yellow-400" : "text-white"
                   )}>
                     {isFavoriteEditMode ? (
                       t("app.dashboard.editFavorites", "Edit Favorites")
                     ) : isManageMode ? (
-                      t("app.dashboard.removePayload", "Remove Payload")
+                      t("payload_appearance.manage", "Manage Payloads")
                     ) : (
                       <>{t("app.dashboard.title_1", "Launch")} <span className="text-ps-blue">{t("app.dashboard.title_2", "Payload")}</span></>
                     )}
@@ -988,11 +1167,12 @@ function App() {
                       onClick={() => { setIsManageMode(!isManageMode); setIsFavoriteEditMode(false); }}
                       className={cn(
                         "p-3 rounded-full transition-colors flex items-center justify-center",
-                        isManageMode ? "bg-red-600/20 text-red-500" : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
+                        isManageMode ? "bg-ps-blue/20 text-ps-blue" : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
                       )}
-                      title={t("app.dashboard.removePayload", "Remove Payload")}
+                      title={t("payload_appearance.manage", "Manage Payloads")}
+                      aria-pressed={isManageMode}
                     >
-                      <Trash2 className={cn("w-6 h-6", isManageMode && "text-red-500")} />
+                      <Pencil className="w-6 h-6" />
                     </button>
                     <button
                       onClick={() => { setIsFavoriteEditMode(!isFavoriteEditMode); setIsManageMode(false); }}
@@ -1027,29 +1207,24 @@ function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-8 md:space-y-12">
-                    {activeFavoriteItems.length > 0 && (
+                  <div className="space-y-6 md:space-y-8">
+                    {showFavorites && (
                       <div className="space-y-4">
                         <div className="flex items-center gap-3">
                           <Star className="w-5 h-5 text-yellow-400 fill-yellow-400" />
-                          <span className="text-sm font-bold tracking-widest uppercase text-yellow-400">{txtFavorites}</span>
+                          <h3 className="text-sm font-bold tracking-widest uppercase text-yellow-400">{t("app.dashboard.favorites", "Favorites")}</h3>
                         </div>
                         <div className={gridCols}>
                           {activeFavoriteItems.map(makeCard)}
                         </div>
-                        <div className="border-t border-white/5 pt-8">
-                          <p className="text-sm font-bold tracking-widest uppercase text-zinc-500 mb-4">{txtOthers}</p>
-                          <div className={gridCols}>
-                            {unfavorited.map(makeCard)}
-                          </div>
-                        </div>
                       </div>
                     )}
-                    {activeFavoriteItems.length === 0 && (
-                      <div className={gridCols}>
-                        {dashboardItems.map(makeCard)}
-                      </div>
-                    )}
+                    {Array.from(categoryGroups, ([key, group]) => group.items.length > 0 && (
+                      <section key={key} className="space-y-3">
+                        <h3 className="break-words text-sm font-bold tracking-widest uppercase text-zinc-300">{group.label}</h3>
+                        <div className={gridCols}>{group.items.map(makeCard)}</div>
+                      </section>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1064,10 +1239,11 @@ function App() {
               payloadMeta={payloadMeta}
               onInstall={handleInstall}
               onDelete={handleDelete}
+              onEditAppearance={setEditingAppearance}
               onUpload={handleUpload}
               onImportFromUsb={handleImportFromUsb}
               config={config}
-              ip={ip}
+              consoleUrl={consoleUrl}
               scrollTarget={storageScrollTarget}
               onClearScrollTarget={() => setStorageScrollTarget(null)}
               selectedPayload={selectedPayload}
@@ -1127,7 +1303,7 @@ function App() {
           {view === 'sources' && (
             <ManageSourcesView
               onBack={() => navigate('settings')}
-              ip={ip}
+              consoleUrl={consoleUrl}
               addToast={addToast}
               showConfirm={showConfirm}
             />
@@ -1158,6 +1334,7 @@ function App() {
               <PayloadName
                 path={activeLoadingPayload?.path}
                 displayName={activeLoadingPayload?.name || t("app.loading.title", "Launching...")}
+                customName={activeLoadingPayload?.customName}
                 version={activeLoadingPayload?.version}
                 hideVersion hideIcon centered
                 className="text-white text-2xl md:text-4xl leading-snug"

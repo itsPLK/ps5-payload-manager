@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include "pldmgr.h"
 #include "config.h"
@@ -47,6 +48,11 @@ int config_get_favorites_csv(char *out, size_t size, int *exists) {
     *exists = 0;
     return test_json_failure ? -1 : 0;
 }
+int config_get_autoload_presets(char **json, char *default_list, size_t capacity) {
+    (void)default_list; (void)capacity;
+    if (json) *json = NULL;
+    return 0;
+}
 #endif
 AutoloadSnapshot test_autoload_snapshot={.state=AUTOLOAD_DISABLED,.remaining=-1,.remaining_ms=-1000,.delay=5};
 #ifndef PLDMGR_TEST_REAL_AUTOLOAD
@@ -71,6 +77,26 @@ int slot_resolve(const char *key, char *out, size_t size) {
 }
 int slot_local_key(const char *name, char *out, size_t size) {
     snprintf(out, size, "%s", name); return 0;
+}
+int slot_set_appearance(const char *key, const char *name, const char *category, const void *png,
+                        size_t size, int keep_icon, int *has_icon, const char **failed_operation) {
+    if (!key || !name) return -2;
+    if (strcmp(key, "local/test")) return -3;
+    if (!strcmp(name, "storage-full")) {
+        if (failed_operation) *failed_operation = "save the appearance file";
+        errno = ENOSPC;
+        return -1;
+    }
+    if (category && strlen(category) >= SLOT_APPEARANCE_CATEGORY_SIZE) return -2;
+    if (size && (!png || keep_icon)) return -2;
+    if (has_icon) *has_icon = size > 0;
+    test_mutation_calls++;
+    return 0;
+}
+size_t slot_read_appearance_icon(const char *key, unsigned char *png) {
+    if (!key || strcmp(key, "local/test")) return 0;
+    memcpy(png, "\211PNG", 4);
+    return 4;
 }
 int ps5_launch_elf(const char *path) { (void)path; abort(); }
 int ps5_launch_elf_cancellable(const char *path, PayloadLaunchCancelled cancelled, void *context) { (void)path; (void)cancelled; (void)context; abort(); }

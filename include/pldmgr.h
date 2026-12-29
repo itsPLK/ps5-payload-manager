@@ -11,6 +11,8 @@
 #define ROUTE_UPLOAD "/manage:upload"
 #define ROUTE_CHECK "/manage:check"
 #define ROUTE_DELETE "/manage:delete"
+#define ROUTE_SET_APPEARANCE "/manage:appearance"
+#define ROUTE_PAYLOAD_ICON "/payload_icon"
 #define ROUTE_LOAD_PAYLOAD "/loadpayload:"
 #define ROUTE_SHUTDOWN "/shutdown"
 #define ROUTE_LOG "/log"
@@ -41,6 +43,7 @@
 
 #define MENU_VERSION "0.6.7"
 #define AUTOLOAD_CONFIG_PATH "/data/pldmgr/autoload.txt"
+#define AUTOLOAD_PRESETS_PATH "/data/pldmgr/autoload_presets.json"
 #define FAVORITES_CONFIG_PATH "/data/pldmgr/favorites.txt"
 #define PLDMGR_CONFIG_PATH "/data/pldmgr/pldmgr_config.txt"
 #define REPOSITORY_CACHE_PATH "/data/pldmgr/repository_cache.json"

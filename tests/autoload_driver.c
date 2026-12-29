@@ -59,6 +59,31 @@ static void counters(void) {
     pldmgr_autoload_stop();CHECK(joined==1);
     puts("Autoload counters: CRLF/blanks/indented delays/final line, skip/fail/success, repeat start and terminal reset passed");
 }
+static void presets(void) {
+    setup("local/fail",0,0);
+    const char *profiles = "\"presets\":[{\"id\":\"default\",\"name\":\"\",\"list\":\"local/missing\"},"
+                           "{\"id\":\"test\",\"name\":\"Test\",\"list\":\"!0,local/ok\"}]";
+    char update[512];
+    snprintf(update,sizeof(update),"{\"AUTOLOAD_PRESETS\":{\"defaultId\":\"test\",%s}}",profiles);
+    CHECK(!config_handle_set_json(update));
+    CHECK(!pldmgr_autoload_start());
+    AutoloadSnapshot snapshot=wait_state(AUTOLOAD_DONE);
+    CHECK(!strcmp(snapshot.list,"!0,local/ok") && snapshot.successful==1);
+    pldmgr_autoload_stop();
+    pldmgr_autoload_reset();
+    snprintf(update,sizeof(update),"{\"AUTOLOAD_PRESETS\":{\"defaultId\":\"default\",%s}}",profiles);
+    CHECK(!config_handle_set_json(update));
+    CHECK(!pldmgr_autoload_update_config_entry("local/ok","local/updated"));
+    CHECK(!pldmgr_autoload_start());
+    snapshot=wait_state(AUTOLOAD_DONE);
+    CHECK(!strcmp(snapshot.list,"local/missing") && snapshot.failed==1 && launches==1);
+    pldmgr_autoload_stop();
+    char *saved = NULL;
+    CHECK(config_get_autoload_presets(&saved,NULL,0)==1);
+    CHECK(strstr(saved,"!0,local/updated") && !strstr(saved,"local/ok")); free(saved);
+    CHECK(!unlink(AUTOLOAD_PRESETS_PATH));
+    puts("Autoload presets: startup used the default, ignored the legacy list, and remapped the inactive preset");
+}
 static void active_reset(void) {
     setup("local/ok",1,1);CHECK(!pldmgr_autoload_start());
     AutoloadSnapshot snapshot=wait_state(AUTOLOAD_WAITING);
@@ -199,7 +224,7 @@ static void thread_failure(void) {
 }
 int main(int argc,char **argv) {
     CHECK(argc==2);CHECK(!ensure_dir_recursive(BASE_DATA_DIR));
-    if(!strcmp(argv[1],"counters"))counters();else if(!strcmp(argv[1],"reset"))active_reset();
+    if(!strcmp(argv[1],"counters"))counters();else if(!strcmp(argv[1],"reset"))active_reset();else if(!strcmp(argv[1],"presets"))presets();
     else if(!strcmp(argv[1],"wait")||!strcmp(argv[1],"delay")||!strcmp(argv[1],"send"))cancellable(argv[1]);
     else if(!strcmp(argv[1],"progress"))delay_progress();else if(!strcmp(argv[1],"snapshot"))snapshot_file();else if(!strcmp(argv[1],"invalid"))invalid();
     else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else if(!strcmp(argv[1],"home"))return_home();else return 2;

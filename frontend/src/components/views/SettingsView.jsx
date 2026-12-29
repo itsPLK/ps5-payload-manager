@@ -14,31 +14,40 @@ const isFollowingBrowserLanguage = () => {
   }
 }
 
-const SettingRow = ({ title, description, children, icon: Icon, vertical }) => (
-  <div className={cn(
-    "p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-ps-blue/30 transition-all group h-full",
-    vertical ? "flex flex-col space-y-4" : "grid grid-cols-[1fr_auto] gap-x-4 gap-y-3 md:flex md:items-center md:justify-between md:gap-6"
-  )}>
-    <div className="flex items-start md:items-center space-x-4 md:space-x-6 min-w-0 col-span-1">
-      {Icon && (
-        <div className="p-3 md:p-4 bg-white/5 rounded-2xl group-hover:bg-ps-blue/10 transition-colors shrink-0">
-          <Icon className="w-5 h-5 md:w-6 md:h-6 text-zinc-500 group-hover:text-ps-blue transition-colors" />
-        </div>
-      )}
-      <div className="space-y-1 min-w-0">
-        <p className="font-bold text-white uppercase text-base md:text-lg tracking-tight leading-tight">{title}</p>
-        <p className={cn("text-sm text-zinc-500 max-w-md leading-relaxed", vertical ? "block mt-2" : "hidden md:!block")}>{description}</p>
-      </div>
-    </div>
-    <div className={cn("shrink-0", vertical ? "w-full pt-2" : "col-start-2 row-start-1 md:ml-8 self-center md:self-auto")}>
-      {children}
-    </div>
-    {!vertical && (
-      <p className="md:hidden col-span-2 text-xs text-zinc-500 leading-relaxed">
-        {description}
-      </p>
-    )}
-  </div>
+const SettingRow = ({ title, description, children, icon: Icon, vertical, onClick }) => {
+  const Row = onClick ? 'button' : 'div'
+  return (
+    <Row {...(onClick ? { type: 'button', onClick } : {})} className={cn(
+      'group h-full w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-left transition-colors sm:px-4 sm:py-3',
+      vertical ? 'flex min-w-0 flex-col justify-between gap-2' : 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3',
+      onClick && 'hover:border-ps-blue/50 hover:bg-ps-blue/5 focus-visible:ring-2 focus-visible:ring-ps-blue'
+    )}>
+      <span className="flex min-w-0 items-center gap-3">
+        {Icon && (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5 text-zinc-400">
+            <Icon aria-hidden="true" className="h-4 w-4" />
+          </span>
+        )}
+        <span className="min-w-0">
+          <span className="block break-words text-sm font-bold leading-snug text-white sm:text-base">{title}</span>
+          <span className="mt-0.5 block break-words text-sm leading-snug text-zinc-400">{description}</span>
+        </span>
+      </span>
+      {onClick
+        ? <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-zinc-500 group-hover:text-ps-blue" />
+        : <div className="min-w-0">{children}</div>}
+    </Row>
+  )
+}
+
+const SettingToggle = ({ label, checked, onClick }) => (
+  <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onClick}
+    className="flex h-11 w-12 items-center rounded-full focus-visible:ring-2 focus-visible:ring-ps-blue">
+    <span aria-hidden="true" className={cn('flex h-6 w-full items-center rounded-full p-0.5 transition-colors',
+      checked ? 'bg-ps-blue' : 'bg-white/15')}>
+      <span className={cn('h-5 w-5 rounded-full bg-white transition-transform', checked && 'translate-x-6')} />
+    </span>
+  </button>
 )
 
 const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCache }) => {
@@ -90,262 +99,103 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
     await i18n.changeLanguage(followBrowser ? undefined : language);
   };
 
+  const renderToggle = (key, title, description, checked, icon) => (
+    <SettingRow key={key} title={title} description={description} icon={icon}>
+      <SettingToggle label={title} checked={checked} onClick={() => onSaveConfig({ [key]: !checked })} />
+    </SettingRow>
+  )
+
   return (
-    <div className="max-w-5xl mx-auto space-y-16 pb-20">
-      <div className="space-y-4">
-        <h2 className="text-4xl font-extrabold text-white tracking-tight">
-          {t("settings.title", "Settings")}
-        </h2>
-      </div>
+    <div className="mx-auto w-full max-w-5xl space-y-5 md:space-y-7">
+      <h2 className="text-2xl font-extrabold tracking-tight text-white md:text-3xl">
+        {t("settings.title", "Settings")}
+      </h2>
 
       {/* Startup Settings */}
-      <section className="space-y-8">
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          <SettingRow
-            title={t("settings.language_title", "Language")}
-            description={t("settings.language_desc", "Change the display language of the application.")}
-            icon={Languages}
-            vertical
-          >
-            <div className="flex flex-col items-start space-y-2 w-full">
-              <div className="relative w-full bg-black/50 border border-white/10 text-white rounded-xl px-4 py-3 font-bold tracking-tight hover:bg-white/5 transition-all overflow-hidden flex items-center justify-between">
-                <span>
-                  {followBrowserLanguage
-                    ? t("settings.language_system_default", "System Default")
-                    : getLanguageDisplayName(currentLang)}
-                </span>
-                <ChevronRight className="w-5 h-5 text-zinc-500 rotate-90" />
-                <select
-                  value={selectedLanguage}
-                  onChange={handleLanguageChange}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                >
-                  <option value={FOLLOW_BROWSER_LANGUAGE} className="bg-[#121214]">
-                    {t("settings.language_system_default", "System Default")}
-                  </option>
-                  {Object.keys(i18n.store.data).map(lang => (
-                    <option key={lang} value={lang} className="bg-[#121214]">{getLanguageDisplayName(lang)}</option>
-                  ))}
-                </select>
-              </div>
-              <p className="text-sm text-zinc-500 leading-relaxed text-left w-full mt-1">
-                {t("settings.language_disclaimer", "Translations are community-driven and may contain errors.")}
-              </p>
+      <section className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <SettingRow
+          title={t("settings.language_title", "Language")}
+          description={t("settings.language_desc", "Change the display language of the application.")}
+          icon={Languages}
+          vertical
+        >
+          <div className="space-y-1.5">
+            <div className="relative">
+              <select
+                aria-label={t("settings.language_title", "Language")}
+                value={selectedLanguage}
+                onChange={handleLanguageChange}
+                className="min-h-11 w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-[#121214] py-2 pl-3 pr-9 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:ring-ps-blue"
+              >
+                <option value={FOLLOW_BROWSER_LANGUAGE} className="bg-[#121214]">
+                  {t("settings.language_system_default", "System Default")}
+                </option>
+                {Object.keys(i18n.store.data).map(lang => (
+                  <option key={lang} value={lang} className="bg-[#121214]">{getLanguageDisplayName(lang)}</option>
+                ))}
+              </select>
+              <ChevronRight aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 rotate-90 text-zinc-400" />
             </div>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.dashboard_icons_title", "Dashboard Payload Icons")}
-            description={t("settings.dashboard_icons_desc", "Show payload icons on the dashboard. Hiding them leaves more space for text.")}
-          >
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showDashboardIcons}
-              aria-label={t("settings.dashboard_icons_title", "Dashboard Payload Icons")}
-              onClick={() => onSaveConfig({ SHOW_DASHBOARD_ICONS: !showDashboardIcons })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                showDashboardIcons ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                showDashboardIcons ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.auto_open_title", "Auto-open Browser")}
-            description={t("settings.auto_open_desc", "Automatically launch the browser when Payload Manager payload is executed.")}
-          >
-            <button
-              onClick={() => onSaveConfig({ AUTO_BROWSER_OPEN: !autoOpen })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                autoOpen ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                autoOpen ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.auto_install_title", "Auto-install App Launcher")}
-            description={t("settings.auto_install_desc", "Automatically install the Payload Manager app to the PS5 home screen.")}
-          >
-            <button
-              onClick={() => onSaveConfig({ AUTO_INSTALL_APP: !autoInstall })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                autoInstall ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                autoInstall ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.kill_disc_title", "Kill Disc Player")}
-            description={t("settings.kill_disc_desc", "Automatically terminate the Disc Player application on startup (for BD-JB users).")}
-          >
-            <button
-              onClick={() => onSaveConfig({ KILL_DISC_PLAYER_ON_STARTUP: !killDiscPlayer })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                killDiscPlayer ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                killDiscPlayer ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.scan_usb_title", "Scan USB Payloads")}
-            description={t("settings.scan_usb_desc", "Enable scanning for .elf and .bin files in the root directory of USB drives (/mnt/usb0-7).")}
-          >
-            <button
-              onClick={() => onSaveConfig({ SCAN_USB_PAYLOADS: !config.SCAN_USB_PAYLOADS })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                config.SCAN_USB_PAYLOADS ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                config.SCAN_USB_PAYLOADS ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.autoload_return_title", "Return After Autoload")}
-            description={t("settings.autoload_return_desc", "Automatically return to the dashboard 3 seconds after all payloads load successfully.")}
-          >
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoloadReturn}
-              aria-label={t("settings.autoload_return_title", "Return After Autoload")}
-              onClick={() => onSaveConfig({ AUTOLOAD_RETURN_TO_DASHBOARD: !autoloadReturn })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                autoloadReturn ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                autoloadReturn ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.autoload_home_title", "Go Home After Autoload")}
-            description={t("settings.autoload_home_desc", "Go to the PS5 home screen 3 seconds after all payloads load successfully, closing the browser. Only applies when Payload Manager opened the browser itself.")}
-          >
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoloadReturnHome}
-              aria-label={t("settings.autoload_home_title", "Go Home After Autoload")}
-              onClick={() => onSaveConfig({ AUTOLOAD_RETURN_HOME: !autoloadReturnHome })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                autoloadReturnHome ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                autoloadReturnHome ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <div className="flex flex-col justify-between p-8 bg-white/[0.03] rounded-3xl border border-white/10 space-y-8 h-full">
-            <div className="flex justify-between items-center">
-              <div className="space-y-1">
-                <p className="font-bold text-white uppercase text-lg tracking-tight">{t("settings.autoload_delay_title", "Autoload Delay")}</p>
-                <p className="text-sm text-zinc-500">{t("settings.autoload_delay_desc", "Wait time before the autoload sequence begins.")}</p>
-              </div>
-              <span className="text-ps-blue font-black text-4xl italic tracking-tighter">{autoloadDelay}s</span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              {[3, 5, 10].map(s => (
-                <button
-                  key={s}
-                  onClick={() => onSaveConfig({ AUTOLOAD_DELAY: s })}
-                  className={cn(
-                    "py-5 rounded-2xl font-black text-xl transition-all border uppercase italic",
-                    autoloadDelay === s
-                      ? "bg-ps-blue border-ps-blue text-white scale-[1.02]"
-                      : "bg-white/5 border-white/10 text-zinc-500 hover:bg-white/10 hover:text-white"
-                  )}
-                >
-                  {s}s
-                </button>
-              ))}
-            </div>
+            <p className="text-xs leading-snug text-zinc-400">
+              {t("settings.language_disclaimer", "Translations are community-driven and may contain errors.")}
+            </p>
           </div>
-        </div>
+        </SettingRow>
+
+        {renderToggle('SHOW_DASHBOARD_ICONS', t("settings.dashboard_icons_title", "Dashboard Payload Icons"),
+          t("settings.dashboard_icons_desc", "Show payload icons on the dashboard. Hiding them leaves more space for text."), showDashboardIcons)}
+        {renderToggle('AUTO_BROWSER_OPEN', t("settings.auto_open_title", "Auto-open Browser"),
+          t("settings.auto_open_desc", "Automatically launch the browser when Payload Manager payload is executed."), autoOpen)}
+        {renderToggle('AUTO_INSTALL_APP', t("settings.auto_install_title", "Auto-install App Launcher"),
+          t("settings.auto_install_desc", "Automatically install the Payload Manager app to the PS5 home screen."), autoInstall)}
+        {renderToggle('KILL_DISC_PLAYER_ON_STARTUP', t("settings.kill_disc_title", "Kill Disc Player"),
+          t("settings.kill_disc_desc", "Automatically terminate the Disc Player application on startup (for BD-JB users)."), killDiscPlayer)}
+        {renderToggle('SCAN_USB_PAYLOADS', t("settings.scan_usb_title", "Scan USB Payloads"),
+          t("settings.scan_usb_desc", "Enable scanning for .elf and .bin files in the root directory of USB drives (/mnt/usb0-7)."), Boolean(config.SCAN_USB_PAYLOADS))}
+        {renderToggle('AUTOLOAD_RETURN_TO_DASHBOARD', t("settings.autoload_return_title", "Return After Autoload"),
+          t("settings.autoload_return_desc", "Automatically return to the dashboard 3 seconds after all payloads load successfully."), autoloadReturn)}
+        {renderToggle('AUTOLOAD_RETURN_HOME', t("settings.autoload_home_title", "Go Home After Autoload"),
+          t("settings.autoload_home_desc", "Go to the PS5 home screen 3 seconds after all payloads load successfully, closing the browser. Only applies when Payload Manager opened the browser itself."), autoloadReturnHome)}
+
+        <SettingRow
+          title={t("settings.autoload_delay_title", "Autoload Delay")}
+          description={t("settings.autoload_delay_desc", "Wait time before the autoload sequence begins.")}
+          vertical
+        >
+          <div className="flex items-center gap-2">
+            {[3, 5, 10].map(s => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={autoloadDelay === s}
+                onClick={() => onSaveConfig({ AUTOLOAD_DELAY: s })}
+                className={cn(
+                  "min-h-11 flex-1 rounded-xl border px-2 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ps-blue",
+                  autoloadDelay === s
+                    ? "border-ps-blue bg-ps-blue text-white"
+                    : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                {s}s
+              </button>
+            ))}
+            {![3, 5, 10].includes(autoloadDelay) && <span className="shrink-0 text-sm font-bold text-sky-300">{autoloadDelay}s</span>}
+          </div>
+        </SettingRow>
       </section>
 
       {/* Multi-Source */}
-      <section className="space-y-8">
-        <h3 className="label-caps !text-ps-blue !opacity-100 flex items-center space-x-4 text-xl tracking-[0.2em]">
-          <Globe className="w-6 h-6" />
+      <section className="space-y-3">
+        <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-sky-300">
+          <Globe aria-hidden="true" className="h-4 w-4" />
           <span>{t("settings.sources_title", "Payload Sources")}</span>
         </h3>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          <SettingRow
-            title={t("settings.multi_sources_title", "Multiple Payload Sources")}
-            description={t("settings.multi_sources_desc", "Enable third-party payload repositories. Payloads from multiple sources are grouped by catalog in the Manage tab.")}
-            icon={Globe}
-          >
-            <button
-              onClick={() => onSaveConfig({ MULTI_SOURCES_ENABLED: !multiSources })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                multiSources ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                multiSources ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
-
-          <SettingRow
-            title={t("settings.payload_api_title", "Payload API")}
-            description={t("settings.payload_api_desc", "Lets other payloads check for and install their own updates, and start installed payloads. Anyone on your local network can use it.")}
-            icon={Plug}
-          >
-            <button
-              onClick={() => onSaveConfig({ PAYLOAD_API_ENABLED: !payloadApi })}
-              className={cn(
-                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
-                payloadApi ? "bg-ps-blue" : "bg-white/10"
-              )}
-            >
-              <div className={cn(
-                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
-                payloadApi ? "translate-x-7 md:translate-x-10" : "translate-x-0"
-              )} />
-            </button>
-          </SettingRow>
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          {renderToggle('MULTI_SOURCES_ENABLED', t("settings.multi_sources_title", "Multiple Payload Sources"),
+            t("settings.multi_sources_desc", "Enable third-party payload repositories. Payloads from multiple sources are grouped by catalog in the Manage tab."), multiSources, Globe)}
+          {renderToggle('PAYLOAD_API_ENABLED', t("settings.payload_api_title", "Payload API"),
+            t("settings.payload_api_desc", "Lets other payloads check for and install their own updates, and start installed payloads. Anyone on your local network can use it."), payloadApi, Plug)}
 
           <SettingRow
             title={t('settings.cache_title', 'Repository Cache')}
@@ -353,68 +203,38 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
             icon={Globe}
             vertical
           >
-            <button onClick={handleClearCache} disabled={clearingCache}
-              className="px-5 py-3 rounded-xl bg-white/10 hover:bg-ps-blue/20 disabled:opacity-50 font-bold">
+            <button type="button" onClick={handleClearCache} disabled={clearingCache}
+              className="min-h-11 rounded-xl bg-white/10 px-4 py-2 text-sm font-bold hover:bg-ps-blue/20 focus-visible:ring-2 focus-visible:ring-ps-blue disabled:opacity-50">
               {clearingCache ? t('settings.cache_clearing', 'Clearing…') : t('settings.cache_clear', 'Clear Cache')}
             </button>
-            {cacheMessage && <p role="status" className="mt-3 text-sm text-zinc-400">{cacheMessage}</p>}
+            {cacheMessage && <p role="status" className="mt-2 text-sm text-zinc-400">{cacheMessage}</p>}
           </SettingRow>
 
           {multiSources && (
-            <button
+            <SettingRow
+              title={t("settings.manage_sources_title", "Manage Sources")}
+              description={t("settings.manage_sources_desc", "Add, remove, or reorder your payload repositories.")}
+              icon={Globe}
               onClick={() => onNavigate('sources')}
-              className="group w-full text-left grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-ps-blue/50 hover:bg-ps-blue/5 transition-all gap-x-4 gap-y-3 md:gap-6"
-            >
-              <div className="flex items-start md:items-center space-x-4 md:space-x-6 min-w-0 col-span-1">
-                <div className="p-3 md:p-4 bg-white/5 rounded-2xl group-hover:bg-ps-blue/10 transition-colors shrink-0">
-                  <Globe className="w-5 h-5 md:w-6 md:h-6 text-zinc-500 group-hover:text-ps-blue transition-colors" />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <p className="font-bold text-white uppercase text-base md:text-lg tracking-tight leading-tight">{t("settings.manage_sources_title", "Manage Sources")}</p>
-                  <p className="hidden md:!block text-sm text-zinc-500 max-w-md leading-relaxed">{t("settings.manage_sources_desc", "Add, remove, or reorder your payload repositories.")}</p>
-                </div>
-              </div>
-              <div className="shrink-0 col-start-2 row-start-1 md:ml-8 self-center md:self-auto">
-                <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-zinc-700 group-hover:text-ps-blue group-hover:translate-x-2 transition-all" />
-              </div>
-              <p className="md:hidden col-span-2 text-xs text-zinc-500 leading-relaxed">
-                {t("settings.manage_sources_desc", "Add, remove, or reorder your payload repositories.")}
-              </p>
-            </button>
+            />
           )}
         </div>
       </section>
 
       {/* Diagnostics */}
-      <section className="space-y-8">
-        <h3 className="label-caps !text-ps-blue !opacity-100 flex items-center space-x-4 text-xl tracking-[0.2em]">
-          <Terminal className="w-6 h-6" />
+      <section className="space-y-3">
+        <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-sky-300">
+          <Terminal aria-hidden="true" className="h-4 w-4" />
           <span>{t("settings.diagnostics_title", "Diagnostics")}</span>
         </h3>
 
-        <button
+        <SettingRow
+          title={t("settings.log_viewer_title", "Open Log Viewer")}
+          description={t("settings.log_viewer_desc", "Access real-time debug output from the Payload Manager daemon.")}
+          icon={Terminal}
           onClick={() => setShowLogs(true)}
-          className="group w-full text-left grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between p-5 md:p-8 bg-white/[0.03] rounded-3xl border border-white/10 hover:border-ps-blue/50 hover:bg-ps-blue/5 transition-all gap-x-4 gap-y-3 md:gap-6"
-        >
-          <div className="flex items-start md:items-center space-x-4 md:space-x-6 min-w-0 col-span-1">
-            <div className="p-3 md:p-4 bg-white/5 rounded-2xl group-hover:bg-ps-blue/10 transition-colors shrink-0">
-              <Terminal className="w-5 h-5 md:w-6 md:h-6 text-zinc-500 group-hover:text-ps-blue transition-colors" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <p className="font-bold text-white uppercase text-base md:text-lg tracking-tight leading-tight">{t("settings.log_viewer_title", "Open Log Viewer")}</p>
-              <p className="hidden md:!block text-sm text-zinc-500 max-w-md leading-relaxed">{t("settings.log_viewer_desc", "Access real-time debug output from the Payload Manager daemon.")}</p>
-            </div>
-          </div>
-          <div className="shrink-0 col-start-2 row-start-1 md:ml-8 self-center md:self-auto">
-            <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-zinc-700 group-hover:text-ps-blue group-hover:translate-x-2 transition-all" />
-          </div>
-          <p className="md:hidden col-span-2 text-xs text-zinc-500 leading-relaxed">
-            {t("settings.log_viewer_desc", "Access real-time debug output from the Payload Manager daemon.")}
-          </p>
-        </button>
+        />
       </section>
-
-
     </div>
   )
 }

@@ -74,9 +74,10 @@ const AutoloadOverlay = ({ status, items = [], itemsLoading = false, onCancel, o
       : repository?.findRepoEntryByFilename(filename)
     return {
       name: repo?.name || item?.name || parsed.displayName,
+      customName: item?.custom_name,
       version: item?.version || repo?.version || parsed.version,
       author: repo?.author || item?.author,
-      icon: repo?.icon,
+      icon: item?.custom_icon_url || repo?.icon,
       filename,
     }
   }
@@ -162,7 +163,7 @@ const AutoloadOverlay = ({ status, items = [], itemsLoading = false, onCancel, o
                       <span className={cn('absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full border border-black/60 flex items-center justify-center text-[10px] font-bold text-white', processed && !failed && !skipped ? 'bg-emerald-500' : 'bg-ps-blue')}>{index + 1}</span>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <PayloadName path={meta.filename} displayName={meta.name} version={meta.version}
+                      <PayloadName path={meta.filename} displayName={meta.name} customName={meta.customName} version={meta.version}
                         className="text-white text-xl md:text-3xl leading-snug" versionClassName="text-xs md:text-sm px-2 py-1" />
                       {meta.author && <div className="text-xs md:text-sm text-zinc-500 truncate mt-1">{meta.author}</div>}
                     </div>
