@@ -47,10 +47,21 @@ int config_get_favorites_csv(char *out, size_t size, int *exists) {
     *exists = 0;
     return test_json_failure ? -1 : 0;
 }
+int config_load_autoload_profiles(AutoloadProfiles *out) {
+    if (out) memset(out, 0, sizeof(*out));
+    return test_json_failure ? -1 : 0;
+}
+int config_save_autoload_profiles(const AutoloadProfiles *profiles) { (void)profiles; return 0; }
+int config_set_last_autoload_profile(const char *profile_id) { (void)profile_id; return 0; }
+int config_update_autoload_profiles_entry(const char *old_key, const char *new_key) { (void)old_key; (void)new_key; return 0; }
 #endif
 AutoloadSnapshot test_autoload_snapshot={.state=AUTOLOAD_DISABLED,.remaining=-1,.remaining_ms=-1000,.delay=5};
 #ifndef PLDMGR_TEST_REAL_AUTOLOAD
 void pldmgr_autoload_frontend_ready(void) {}
+int pldmgr_autoload_select_profile(const char *profile_id) {
+    test_mutation_calls++;
+    return profile_id && profile_id[0] ? 0 : -1;
+}
 void pldmgr_autoload_get_snapshot(AutoloadSnapshot *snapshot) {
     *snapshot=test_autoload_snapshot;
 }

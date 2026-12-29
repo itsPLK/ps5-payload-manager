@@ -410,15 +410,35 @@ function App() {
 
   const handleAbort = async () => {
     await mutationFetch('/abort').catch(() => { })
-    setAutoloadStatus(prev => prev ? { ...prev, remaining: -1 } : null)
+    setAutoloadStatus(prev => prev ? { ...prev, state: 'aborted', remaining: -1 } : null)
     addToast(t("app.toasts.sequence_aborted", "Sequence Aborted"), "error")
   }
 
   const handleFinish = useCallback(async () => {
     await mutationFetch('/autoload_clear').catch(() => { })
     setAutoloadStatus(null)
+    refreshConfig()
     navigate('dashboard')
-  }, [navigate])
+  }, [navigate, refreshConfig])
+
+  const handleSelectProfile = useCallback(async (profileId) => {
+    if (!profileId) return
+    try {
+      const res = await mutationFetch(`/autoload_select?profile=${encodeURIComponent(profileId)}`)
+      if (!res.ok) {
+        addToast(t("autoload_overlay.select_failed", "Failed to start profile"), "error")
+        return
+      }
+      const statusRes = await apiFetch('/autoload_status', { cache: 'no-store' })
+      if (statusRes.ok) {
+        const data = await statusRes.json()
+        setAutoloadStatus(data)
+      }
+      refreshConfig()
+    } catch {
+      addToast(t("autoload_overlay.select_failed", "Failed to start profile"), "error")
+    }
+  }, [addToast, refreshConfig, t])
 
   const loadPayload = async (slotOrPath, presentation = {}) => {
     if (!slotOrPath) return
@@ -662,9 +682,9 @@ function App() {
           if (controller.aborted) return
           setAutoloadStatus(data)
 
-          // Poll as long as autoload is active (remaining >= 0), including DONE state
+          // Poll as long as autoload is active (selecting or remaining >= 0), including DONE state
           // Only stop when remaining goes negative (after /autoload_clear is called)
-          const isActive = data && Number.isFinite(data.remaining) && data.remaining >= 0
+          const isActive = data && (data.state === 'selecting' || (Number.isFinite(data.remaining) && data.remaining >= 0))
           if (isActive) {
             const delay = data.remaining > 0 ? 600 : 500
             statusTimeout = setTimeout(poll, delay)
@@ -694,13 +714,13 @@ function App() {
     )
   }
 
-  // Keep overlay active while remaining >= 0, including DONE state.
+  // Keep overlay active while selecting or remaining >= 0, including DONE state.
   // The overlay is only dismissed when handleFinish() calls /autoload_clear,
   // which resets remaining to -1 on the backend.
-  const isAutoloadActive = autoloadStatus && Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0;
+  const isAutoloadActive = autoloadStatus && (autoloadStatus.state === 'selecting' || (Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0));
 
   if (isAutoloadActive) {
-    return <AutoloadOverlay autoReturn={config.AUTOLOAD_RETURN_TO_DASHBOARD === true && !(isPS5 && config.AUTOLOAD_RETURN_HOME === true)} status={autoloadStatus} items={items} itemsLoading={loadingPayloads} onCancel={handleAbort} onFinish={handleFinish} isPS5={isPS5} />;
+    return <AutoloadOverlay autoReturn={config.AUTOLOAD_RETURN_TO_DASHBOARD === true && !(isPS5 && config.AUTOLOAD_RETURN_HOME === true)} status={autoloadStatus} items={items} itemsLoading={loadingPayloads} onCancel={handleAbort} onFinish={handleFinish} onSelectProfile={handleSelectProfile} isPS5={isPS5} />;
   }
 
   return (

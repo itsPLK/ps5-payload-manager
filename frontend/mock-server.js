@@ -90,25 +90,38 @@ let mockSources = [
   { id: 'source_community', name: 'Community Payloads', url: 'https://example.com/community-payloads.json', removable: true }
 ];
 
+let autoloadProfiles = [
+  { id: 'dev', name: 'dev', list: 'goldhen_v2.4b17.elf,etaHEN_1.8.elf' },
+  { id: 'kstuffv1', name: 'kstuffv1', list: 'kstuff.elf' },
+];
+let lastAutoloadProfile = 'dev';
+
 let autoloadStatus = {
-  remaining: 10,
+  state: autoloadProfiles.length > 1 ? 'selecting' : 'countdown',
+  remaining: autoloadProfiles.length > 1 ? 0 : 10,
   total: 2,
   done: 0,
   current: "IDLE",
-  list: "goldhen_v2.4b17.elf,etaHEN_1.8.elf"
+  list: autoloadProfiles[0].list,
+  active_profile: lastAutoloadProfile,
+  active_profile_name: autoloadProfiles[0].name,
+  profiles: autoloadProfiles,
 };
 
-const autoloadList = autoloadStatus.list.split(',');
+let autoloadList = autoloadStatus.list.split(',').filter(Boolean);
 let simulationTicks = 0;
 
 setInterval(() => {
+  if (autoloadStatus.state === 'selecting') return;
   if (autoloadStatus.remaining > 0) {
     autoloadStatus.remaining--;
     if (autoloadStatus.remaining === 0) {
-      autoloadStatus.current = autoloadList[0];
-      logs.push(`[PLDMGR] Autoload sequence started: ${autoloadList[0]}`);
+      autoloadStatus.state = 'executing';
+      autoloadStatus.current = autoloadList[0] || "DONE";
+      if (autoloadList.length === 0) autoloadStatus.state = 'done';
+      logs.push(`[PLDMGR] Autoload sequence started: ${autoloadStatus.current}`);
     }
-  } else if (autoloadStatus.remaining === 0 && autoloadStatus.current !== "DONE" && autoloadStatus.current !== "IDLE") {
+  } else if (autoloadStatus.remaining === 0 && autoloadStatus.state === 'executing' && autoloadStatus.current !== "DONE" && autoloadStatus.current !== "IDLE") {
     simulationTicks++;
     if (simulationTicks >= 3) { // 3 seconds per payload simulation
       simulationTicks = 0;
@@ -117,6 +130,7 @@ setInterval(() => {
         autoloadStatus.current = autoloadList[autoloadStatus.done];
         logs.push(`[PLDMGR] Autoloading: ${autoloadStatus.current}`);
       } else {
+        autoloadStatus.state = 'done';
         autoloadStatus.current = "DONE";
         logs.push(`[PLDMGR] Autoload sequence complete`);
       }
@@ -154,7 +168,34 @@ app.get('/list_payloads', (req, res) => {
 });
 
 app.get('/autoload_status', (req, res) => {
-  res.json(autoloadStatus);
+  res.json({
+    ...autoloadStatus,
+    profiles: autoloadProfiles,
+  });
+});
+
+app.post('/autoload_select', (req, res) => {
+  const profileId = req.query.profile;
+  const chosen = autoloadProfiles.find(p => p.id === profileId);
+  if (!chosen || autoloadStatus.state !== 'selecting') {
+    return res.status(409).json({ ok: false, message: 'Invalid or inactive profile selection' });
+  }
+  lastAutoloadProfile = chosen.id;
+  autoloadList = chosen.list ? chosen.list.split(',').filter(Boolean) : [];
+  const payloadItems = autoloadList.filter(x => !/^!\d+$/.test(x));
+  autoloadStatus = {
+    ...autoloadStatus,
+    state: 'countdown',
+    remaining: 5,
+    total: payloadItems.length,
+    done: 0,
+    current: 'IDLE',
+    list: chosen.list,
+    active_profile: chosen.id,
+    active_profile_name: chosen.name,
+  };
+  logs.push(`[PLDMGR] Selected autoload profile: ${chosen.name}`);
+  res.json({ ok: true });
 });
 
 app.get('/get_config', (req, res) => {
@@ -162,7 +203,9 @@ app.get('/get_config', (req, res) => {
     AUTOLOAD_RETURN_TO_DASHBOARD: false,
     AUTOLOAD_RETURN_HOME: false,
     AUTOLOAD_ENABLED: true,
-    AUTOLOAD_LIST: "goldhen_v2.4b17.elf,etaHEN_1.8.elf",
+    AUTOLOAD_LIST: (autoloadProfiles.find(p => p.id === lastAutoloadProfile) || autoloadProfiles[0])?.list || "",
+    AUTOLOAD_PROFILES: autoloadProfiles,
+    LAST_AUTOLOAD_PROFILE: lastAutoloadProfile,
     LAST_REPOSITORY_UPDATE: lastRepositoryUpdate,
     AUTO_INSTALL_APP: true,
     MULTI_SOURCES_ENABLED: true
@@ -274,6 +317,12 @@ app.post('/repository_install', (req, res) => {
 
 app.post('/set_config', (req, res) => {
   console.log('Received Config:', req.body);
+  if (Array.isArray(req.body?.AUTOLOAD_PROFILES)) {
+    autoloadProfiles = req.body.AUTOLOAD_PROFILES;
+  }
+  if (typeof req.body?.LAST_AUTOLOAD_PROFILE === 'string') {
+    lastAutoloadProfile = req.body.LAST_AUTOLOAD_PROFILE;
+  }
   logs.push(`[PLDMGR] Config updated: ${JSON.stringify(req.body)}`);
   res.send('OK');
 });
@@ -298,6 +347,7 @@ app.post('/manage\\:upload', (req, res) => {
 
 app.post('/abort', (req, res) => {
   logs.push(`[PLDMGR] Autoload sequence aborted by user`);
+  autoloadStatus.state = 'aborted';
   autoloadStatus.remaining = -1;
   autoloadStatus.current = "IDLE";
   res.send('OK');
@@ -305,6 +355,7 @@ app.post('/abort', (req, res) => {
 
 app.post('/autoload_clear', (req, res) => {
   logs.push(`[PLDMGR] Autoload status cleared`);
+  autoloadStatus.state = 'disabled';
   autoloadStatus.done = 0;
   autoloadStatus.current = "IDLE";
   autoloadStatus.remaining = -1;

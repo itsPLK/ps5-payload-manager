@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='pldmgr-config-') as temp:
             snapshot = build / 'config_legacy.c'
             old = subprocess.check_output(['git', 'show', 'cc0fc90:src/config.c'], cwd=ROOT, text=True)
             old = old.replace('void pldmgr_favorites_update_entry', 'void legacy_favorites_update_entry')
-            old += '\nint config_update_list_entry(const char *p,const char *a,const char *b) {(void)p;(void)a;(void)b;return 0;}\nint pldmgr_favorites_update_entry(const char *a,const char *b) {(void)a;(void)b;return 0;}\n'
+            old += '\nint config_update_list_entry(const char *p,const char *a,const char *b) {(void)p;(void)a;(void)b;return 0;}\nint pldmgr_favorites_update_entry(const char *a,const char *b) {(void)a;(void)b;return 0;}\nint config_load_autoload_profiles(AutoloadProfiles *o){if(o)memset(o,0,sizeof(*o));return 0;}\nint config_save_autoload_profiles(const AutoloadProfiles *p){(void)p;return 0;}\nint config_set_last_autoload_profile(const char *id){(void)id;return 0;}\nint config_update_autoload_profiles_entry(const char *a,const char *b){(void)a;(void)b;return 0;}\n'
             snapshot.write_text(old)
             source = str(snapshot)
         if args.legacy_history and name == 'history_mgr':
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='pldmgr-config-') as temp:
     binary = build / 'config_tests'
     gc = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
     subprocess.run(flags+objects+['tests/config_driver.c', gc, '-lcurl', '-o', str(binary)], cwd=ROOT, check=True)
-    cases = ['history'] if args.legacy_history else (['scalar'] if args.legacy else (['settings', 'history', 'sources'] if args.thread_sanitize else ['scalar','validation','atomic','settings','history','sources']))
+    cases = ['history'] if args.legacy_history else (['scalar'] if args.legacy else (['settings', 'history', 'sources'] if args.thread_sanitize else ['scalar','validation','atomic','settings','history','sources','profiles']))
     for case in cases:
         # Independent clean storage for each scenario.
         for path in storage.iterdir():

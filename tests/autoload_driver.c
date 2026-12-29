@@ -192,6 +192,59 @@ static void return_home(void) {
     CHECK(now_ms()-begin<200 && home_calls==0);
     puts("Autoload return home: clean run after delay; not when off, failed, skipped, browser not opened by us or closed, dismissed, disabled meanwhile or stopped");
 }
+static void profiles_flow(void) {
+    unlink(AUTOLOAD_PROFILES_PATH);
+    unlink(AUTOLOAD_CONFIG_PATH);
+    PldmgrConfig cfg = {.autoload_enabled=1, .auto_browser_open=1, .autoload_delay=0};
+    CHECK(!config_write(&cfg));
+    CHECK(!config_handle_set_json(
+        "{\"AUTOLOAD_PROFILES\":["
+        "{\"id\":\"dev\",\"name\":\"dev\",\"list\":\"local/ok\"},"
+        "{\"id\":\"kstuffv1\",\"name\":\"kstuffv1\",\"list\":\"local/ok,local/fail\"},"
+        "{\"id\":\"kstuffv2\",\"name\":\"kstuffv2\",\"list\":\"!0,local/ok\"}"
+        "],\"LAST_AUTOLOAD_PROFILE\":\"kstuffv1\"}"));
+
+    /* Multi-profile launch waits in AUTOLOAD_SELECTING with last_profile auto-selected. */
+    launches = 0;
+    CHECK(!pldmgr_autoload_start());
+    AutoloadSnapshot snapshot = wait_state(AUTOLOAD_SELECTING);
+    CHECK(!strcmp(snapshot.active_profile, "kstuffv1") && !strcmp(snapshot.active_profile_name, "kstuffv1"));
+    CHECK(pldmgr_autoload_select_profile("missing") == -1);
+    CHECK(pldmgr_autoload_select_profile("kstuffv2") == 0);
+    snapshot = wait_state(AUTOLOAD_DONE);
+    CHECK(snapshot.total == 1 && snapshot.successful == 1 && launches == 1);
+    CHECK(!strcmp(snapshot.active_profile, "kstuffv2") && !strcmp(snapshot.active_profile_name, "kstuffv2"));
+    pldmgr_autoload_stop();
+
+    /* Next launch auto-selects kstuffv2 (persisted last_profile) and supports abort while selecting. */
+    CHECK(!pldmgr_autoload_start());
+    snapshot = wait_state(AUTOLOAD_SELECTING);
+    CHECK(!strcmp(snapshot.active_profile, "kstuffv2"));
+    pldmgr_autoload_abort();
+    wait_state(AUTOLOAD_ABORTED);
+    pldmgr_autoload_stop();
+
+    /* Slot remap/deletion updates every profile. */
+    CHECK(!pldmgr_autoload_update_config_entry("local/ok", "local/renamed"));
+    AutoloadProfiles *loaded = calloc(1, sizeof(*loaded));
+    CHECK(loaded != NULL && !config_load_autoload_profiles(loaded));
+    CHECK(loaded->count == 3);
+    CHECK(!strcmp(loaded->items[0].list, "local/renamed"));
+    CHECK(!strcmp(loaded->items[1].list, "local/renamed,local/fail"));
+    CHECK(!strcmp(loaded->items[2].list, "!0,local/renamed"));
+    free(loaded);
+
+    /* Single profile in profiles file runs automatically without selecting screen. */
+    CHECK(!config_handle_set_json("{\"AUTOLOAD_PROFILES\":[{\"id\":\"dev\",\"name\":\"dev\",\"list\":\"local/ok\"}]}"));
+    launches = 0;
+    CHECK(!pldmgr_autoload_start());
+    pldmgr_autoload_frontend_ready();
+    snapshot = wait_state(AUTOLOAD_DONE);
+    CHECK(snapshot.total == 1 && snapshot.successful == 1 && launches == 1);
+    pldmgr_autoload_stop();
+    unlink(AUTOLOAD_PROFILES_PATH);
+    puts("Autoload profiles: multi-profile selection, last-profile persistence, abort while selecting, entry updates and single-profile auto-run passed");
+}
 static void thread_failure(void) {
     setup("local/ok",0,0);fail_thread=1;CHECK(pldmgr_autoload_start()==-1);wait_state(AUTOLOAD_FAILED);pldmgr_autoload_stop();
     fail_thread=0;CHECK(!pldmgr_autoload_start());wait_state(AUTOLOAD_DONE);pldmgr_autoload_stop();CHECK(created==1 && joined==1 && launches==1);
@@ -202,6 +255,6 @@ int main(int argc,char **argv) {
     if(!strcmp(argv[1],"counters"))counters();else if(!strcmp(argv[1],"reset"))active_reset();
     else if(!strcmp(argv[1],"wait")||!strcmp(argv[1],"delay")||!strcmp(argv[1],"send"))cancellable(argv[1]);
     else if(!strcmp(argv[1],"progress"))delay_progress();else if(!strcmp(argv[1],"snapshot"))snapshot_file();else if(!strcmp(argv[1],"invalid"))invalid();
-    else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else if(!strcmp(argv[1],"home"))return_home();else return 2;
+    else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else if(!strcmp(argv[1],"home"))return_home();else if(!strcmp(argv[1],"profiles"))profiles_flow();else return 2;
     return 0;
 }

@@ -92,6 +92,18 @@ static void scalar(void) {
     char *saved=read_text(PLDMGR_CONFIG_PATH); CHECK(strstr(saved,"CUSTOM=keep\n")); free(saved);
     puts("Config: individual settings, false/zero, timestamps, Unicode, empty and array lists passed");
 }
+static void profiles_test(void) {
+    CHECK(!config_handle_set_json("{\"AUTOLOAD_PROFILES\":[{\"id\":\"dev\",\"name\":\"dev\",\"list\":\"local/a,!500\"},{\"id\":\"kstuffv1\",\"name\":\"kstuffv1\",\"list\":\"local/b\"}],\"LAST_AUTOLOAD_PROFILE\":\"kstuffv1\"}"));
+    expect_text(AUTOLOAD_CONFIG_PATH,"local/b\n");
+    CHECK(!config_set_last_autoload_profile("dev"));
+    expect_text(AUTOLOAD_CONFIG_PATH,"local/a\n!500\n");
+    CHECK(!config_update_autoload_profiles_entry("local/a","local/a2"));
+    AutoloadProfiles *profiles=calloc(1,sizeof(*profiles)); CHECK(profiles && !config_load_autoload_profiles(profiles));
+    CHECK(profiles->count==2 && !strcmp(profiles->last_profile,"dev") && !strcmp(profiles->items[0].list,"local/a2,!500"));
+    free(profiles);
+    unlink(AUTOLOAD_PROFILES_PATH);
+    puts("Config profiles: persistence, last_profile sync and entry updates passed");
+}
 static void validation(void) {
     CHECK(!config_handle_set_json("{\"AUTOLOAD_ENABLED\":true,\"FAVORITES\":\"local/keep\",\"AUTOLOAD_LIST\":\"local/keep\"}"));
     char *old=read_text(PLDMGR_CONFIG_PATH);
@@ -100,7 +112,10 @@ static void validation(void) {
         "{\"AUTOLOAD_DELAY\":1.5}", "{\"AUTOLOAD_DELAY\":1e2}", "{\"AUTOLOAD_DELAY\":3601}", "{\"AUTOLOAD_DELAY\":999999999999999999999999}",
         "{\"AUTOLOAD_ENABLED\":true,\"AUTOLOAD_ENABLED\":false}", "{\"AUTOLOAD_DELAY\":1,\"AUTOLOAD_D\\u0045LAY\":2}",
         "{\"FAVORITES\":[1]}", "{\"FAVORITES\":[\"local/a,b\"]}", "{\"FAVORITES\":null}", "{\"AUTOLOAD_LIST\":\"a\\nb\"}",
-        "{\"FAVORITES\":\"a\\u0000b\"}", "{\"FAVORITES\":\"a\\u0001b\"}", "{\"FAVORITES\":\"a\",\"FAVORITES\":\"b\"}"};
+        "{\"FAVORITES\":\"a\\u0000b\"}", "{\"FAVORITES\":\"a\\u0001b\"}", "{\"FAVORITES\":\"a\",\"FAVORITES\":\"b\"}",
+        "{\"AUTOLOAD_PROFILES\":\"bad\"}", "{\"AUTOLOAD_PROFILES\":[{\"id\":\"bad id\",\"name\":\"Bad\",\"list\":\"\"}]}",
+        "{\"AUTOLOAD_PROFILES\":[{\"id\":\"dup\",\"name\":\"A\",\"list\":\"\"},{\"id\":\"dup\",\"name\":\"B\",\"list\":\"\"}]}",
+        "{\"LAST_AUTOLOAD_PROFILE\":\"bad id\"}"};
     for(size_t i=0;i<sizeof(invalid)/sizeof(*invalid);i++) {
         CHECK(config_handle_set_json(invalid[i])==CONFIG_INVALID);
         expect_text(PLDMGR_CONFIG_PATH,old); expect_text(FAVORITES_CONFIG_PATH,"local/keep\n"); expect_text(AUTOLOAD_CONFIG_PATH,"local/keep\n"); CHECK(aborts==0);
@@ -220,6 +235,6 @@ int main(int argc,char **argv) {
     CHECK(argc==2); CHECK(!ensure_dir_recursive(BASE_DATA_DIR));
     if(!strcmp(argv[1],"scalar"))scalar(); else if(!strcmp(argv[1],"validation"))validation();
     else if(!strcmp(argv[1],"atomic"))atomic_files(); else if(!strcmp(argv[1],"settings"))parallel_settings();
-    else if(!strcmp(argv[1],"history"))parallel_history(); else if(!strcmp(argv[1],"sources"))parallel_sources(); else return 2;
+    else if(!strcmp(argv[1],"history"))parallel_history(); else if(!strcmp(argv[1],"sources"))parallel_sources(); else if(!strcmp(argv[1],"profiles"))profiles_test(); else return 2;
     return 0;
 }
