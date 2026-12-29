@@ -23,16 +23,14 @@ if [ $? -ne 0 ]; then
 fi
 echo "      Frontend build successful."
 
-# 2b. Build/verify the docker image
-if [[ "$(docker images -q $IMAGE_NAME 2> /dev/null)" == "" ]]; then
-    echo "      Docker image $IMAGE_NAME not found. Building... (this may take a few minutes)"
-    docker build -t $IMAGE_NAME -f Dockerfile.sdk .
-    if [ $? -ne 0 ]; then
-        echo "      !!! Docker image build FAILED!"
-        exit 1
-    fi
-    echo "      Docker image built successfully."
+# 2b. Apply the current Dockerfile even if an image with this tag already exists.
+# Docker reuses unchanged layers, but an SDK revision change must rebuild the CRT.
+echo "      Building/verifying Docker image $IMAGE_NAME..."
+if ! docker build -t "$IMAGE_NAME" -f Dockerfile.sdk .; then
+    echo "      !!! Docker image build FAILED!"
+    exit 1
 fi
+echo "      Docker image ready."
 
 # 3. Build native ELF via Docker
 echo "[2/3] Building native ELF via Docker..."
