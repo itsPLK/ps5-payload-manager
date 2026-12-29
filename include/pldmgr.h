@@ -41,7 +41,7 @@
 #define ROUTE_PROCESS_KILL "/process_kill"
 #define ROUTE_HISTORY_LIST "/history_list"
 
-#define MENU_VERSION "0.6.6"
+#define MENU_VERSION "0.6.7"
 #define AUTOLOAD_CONFIG_PATH "/data/pldmgr/autoload.txt"
 #define AUTOLOAD_PRESETS_PATH "/data/pldmgr/autoload_presets.json"
 #define FAVORITES_CONFIG_PATH "/data/pldmgr/favorites.txt"
