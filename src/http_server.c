@@ -11,6 +11,9 @@
 #include <strings.h>
 #include <ctype.h>
 #include <errno.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <netinet/in.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <microhttpd.h>
@@ -79,7 +82,8 @@ static int is_mutation_route(const char *url) {
     if (api != NOT_API) return api >= 0 && api_routes[api].post;
     const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SHUTDOWN,
         ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_REPO_REFRESH,
-        ROUTE_REPO_INSTALL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
+        ROUTE_REPO_INSTALL, ROUTE_CONSOLE_FILES, ROUTE_CONSOLE_IMPORT,
+        ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
         ROUTE_SOURCES_REMOVE, ROUTE_REPO_CACHE_CLEAR, ROUTE_USB_MOVE_PERFORM, ROUTE_PROCESS_KILL };
     for (size_t i = 0; i < sizeof(routes)/sizeof(routes[0]); i++)
         if (!strcmp(url, routes[i])) return 1;
@@ -230,6 +234,163 @@ static int is_safe_filename(const char *name) {
     if (!name || name[0] == '\0') return 0;
     if (strstr(name, "/") || strstr(name, "..")) return 0;
     return 1;
+}
+
+static int console_elf_valid(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return 0;
+    unsigned char magic[4];
+    int valid = fread(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F';
+    fclose(file);
+    return valid;
+}
+
+static const char *const console_roots[] = {"data", "user", "mnt"};
+
+/* Use directory descriptors so a link swap cannot redirect a browse or import. */
+static int open_console_path(const char *path, int directory) {
+    if (!path || path[0] != '/' || strlen(path) >= 1024) return -1;
+    size_t root_len = strcspn(path + 1, "/");
+    int allowed = 0;
+    for (size_t i = 0; i < sizeof(console_roots) / sizeof(*console_roots); i++)
+        if (strlen(console_roots[i]) == root_len && !memcmp(console_roots[i], path + 1, root_len))
+            allowed = 1;
+    if (!allowed) return -1;
+
+    int fd = open("/", O_RDONLY | O_DIRECTORY);
+    for (const char *part = path + 1; fd >= 0;) {
+        size_t len = strcspn(part, "/");
+        char name[256];
+        if (!len || len >= sizeof(name) || part[0] == '.') {
+            close(fd);
+            return -1;
+        }
+        memcpy(name, part, len);
+        name[len] = '\0';
+        int next = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK |
+                          ((directory || part[len]) ? O_DIRECTORY : 0));
+        close(fd);
+        fd = next;
+        if (!part[len]) break;
+        part += len + 1;
+    }
+    return fd;
+}
+
+static int console_elf_name(const char *name) {
+    const char *ext = strrchr(name, '.');
+    return name[0] != '.' && is_safe_filename(name) && strlen(name) < 122 &&
+           ext && !strcasecmp(ext, ".elf");
+}
+
+static enum MHD_Result list_console_files(struct MHD_Connection *conn, const char *path) {
+    char *buf = malloc(SMALL_RESPONSE_BUFFER_SIZE);
+    if (!buf) return send_out_of_memory(conn);
+    JsonListBuilder json = { .buf = buf, .size = SMALL_RESPONSE_BUFFER_SIZE };
+    json_append(&json, "{\"entries\":[");
+    size_t count = 0;
+    int truncated = 0;
+    if (!path || !strcmp(path, "/")) {
+        for (size_t i = 0; i < sizeof(console_roots) / sizeof(*console_roots); i++) {
+            char root[16];
+            snprintf(root, sizeof(root), "/%s", console_roots[i]);
+            int fd = open_console_path(root, 1);
+            if (fd < 0) continue;
+            close(fd);
+            json_append(&json, "%s{\"name\":\"%s\",\"directory\":true}", count++ ? "," : "", console_roots[i]);
+        }
+    } else {
+        int fd = open_console_path(path, 1);
+        DIR *dir = fd < 0 ? NULL : fdopendir(fd);
+        if (!dir) {
+            if (fd >= 0) close(fd);
+            free(buf);
+            return send_request_error(conn, MHD_HTTP_NOT_FOUND, "Folder unavailable");
+        }
+        struct dirent *entry;
+        int read_error;
+        for (;;) {
+            errno = 0;
+            entry = readdir(dir);
+            read_error = errno;
+            if (!entry || json.error) break;
+            if (entry->d_name[0] == '.') continue;
+            struct stat st;
+            if (fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW)) continue;
+            int folder = S_ISDIR(st.st_mode);
+            if (!folder && (!S_ISREG(st.st_mode) || !console_elf_name(entry->d_name))) continue;
+            char escaped[1536];
+            if (!json_escape_checked(&json, entry->d_name, escaped, sizeof(escaped))) {
+                if (json.size - json.pos < strlen(escaped) + 96) {
+                    truncated = 1;
+                    break;
+                }
+                json_append(&json, "%s{\"name\":\"%s\",\"directory\":%s}",
+                            count++ ? "," : "", escaped, folder ? "true" : "false");
+            }
+        }
+        closedir(dir);
+        if (read_error) {
+            free(buf);
+            return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Could not read folder");
+        }
+    }
+    json_append(&json, "],\"truncated\":%s}", truncated ? "true" : "false");
+    if (json.error) return send_serialization_error(conn, buf);
+    struct MHD_Response *resp = create_buffer_response(json.pos, buf, MHD_RESPMEM_MUST_FREE);
+    add_response_header(resp, "Content-Type", "application/json");
+    return send_response(conn, MHD_HTTP_OK, resp);
+}
+
+static enum MHD_Result import_console_file(struct MHD_Connection *conn, const char *path) {
+    const char *mode = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "mode");
+    const char *name = path ? strrchr(path, '/') : NULL;
+    if (!name || !console_elf_name(++name) || !slot_mode_valid(mode))
+        return send_request_error(conn, MHD_HTTP_BAD_REQUEST, "Select an ELF file");
+    int fd = open_console_path(path, 0);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 4 ||
+        st.st_size > HTTP_UPLOAD_BODY_LIMIT) {
+        if (fd >= 0) close(fd);
+        return send_request_error(conn, MHD_HTTP_BAD_REQUEST, "ELF unavailable or too large");
+    }
+    char temp[] = PAYLOADS_STORAGE_DIR "/.upload-XXXXXX";
+    int out = mkstemp(temp);
+    if (out < 0) {
+        close(fd);
+        return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Could not prepare import");
+    }
+    off_t remaining = st.st_size;
+    char chunk[16384];
+    while (remaining > 0) {
+        size_t wanted = remaining < (off_t)sizeof(chunk) ? (size_t)remaining : sizeof(chunk);
+        ssize_t got = read(fd, chunk, wanted);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) break;
+        ssize_t written = 0;
+        while (written < got) {
+            ssize_t n = write(out, chunk + written, (size_t)(got - written));
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            written += n;
+        }
+        if (written != got) break;
+        remaining -= got;
+    }
+    close(fd);
+    if (close(out) || remaining || !console_elf_valid(temp)) {
+        remove(temp);
+        return send_request_error(conn, MHD_HTTP_BAD_REQUEST, "Could not copy a valid ELF file");
+    }
+    char message[256], slot[128];
+    if (payload_mgr_import_to_storage_mode(name, temp, mode, "console_file", path,
+                                           message, sizeof(message), slot, sizeof(slot))) {
+        remove(temp);
+        return send_request_error(conn, MHD_HTTP_CONFLICT, "Could not install selected payload");
+    }
+    return send_response(conn, MHD_HTTP_OK, create_buffer_response(
+        strlen(MSG_OK), (void *)MSG_OK, MHD_RESPMEM_PERSISTENT));
 }
 
 static void url_decode_in_place(char *str) {
@@ -657,6 +818,21 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
     if (api >= 0)
         return handle_payload_api(conn, api);
+
+    if (!strcmp(url, ROUTE_CONSOLE_FILES) || !strcmp(url, ROUTE_CONSOLE_IMPORT)) {
+        const union MHD_ConnectionInfo *info =
+            MHD_get_connection_info(conn, MHD_CONNECTION_INFO_CLIENT_ADDRESS);
+        const struct sockaddr *addr = info ? info->client_addr : NULL;
+        const char *host = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host");
+        const char loopback_host[] = "127.0.0.1:";
+        if (!addr || addr->sa_family != AF_INET ||
+            ((const struct sockaddr_in *)addr)->sin_addr.s_addr != htonl(INADDR_LOOPBACK) ||
+            !host || strncmp(host, loopback_host, sizeof(loopback_host) - 1))
+            return send_request_error(conn, MHD_HTTP_FORBIDDEN, "Open the manager on the PS5 to browse its files");
+        const char *path = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "path");
+        return !strcmp(url, ROUTE_CONSOLE_FILES) ? list_console_files(conn, path)
+                                                 : import_console_file(conn, path);
+    }
 
     /* ── USB routes ────────────────────────────────────────── */
     if (strcmp(url, ROUTE_USB_MOVE_CHECK) == 0) {

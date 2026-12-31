@@ -480,6 +480,7 @@ function App() {
         setUploadConflictModal({
           show: true,
           file,
+
           folderName: data.key || data.folder_name || file.name,
         })
       } else {
@@ -488,6 +489,40 @@ function App() {
     } catch {
       performUpload(file, 'new')
     }
+  }
+
+  const handleConsoleImport = async (path, fileName) => {
+    try {
+      const check = await apiFetch(`/manage:check?filename=${encodeURIComponent(fileName)}`)
+      if (!check.ok) throw new Error(t('storage_hub.console_error'))
+      const data = await check.json()
+      if (data?.existing || data?.file_exists || data?.folder_exists) {
+        setUploadConflictModal({ show: true, path, fileName, folderName: data.key || data.folder_name || fileName })
+      } else {
+        performConsoleImport(path, fileName, 'new')
+      }
+    } catch (error) {
+      addToast(error.message, 'error')
+    }
+  }
+
+  const performConsoleImport = async (path, fileName, mode = 'new') => {
+    setUploadConflictModal({ show: false, file: null, folderName: '' })
+    setDownloadModal({ show: true, name: fileName, progress: 20 })
+    try {
+      const endpoint = `/manage:console_import?path=${encodeURIComponent(path)}&mode=${encodeURIComponent(mode)}`
+      const res = await mutationFetch(endpoint)
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || `${t('storage_hub.console_error')} (${res.status})`)
+      }
+      setDownloadModal((prev) => ({ ...prev, progress: 100 }))
+      addToast(t('storage_hub.console_installed', { fileName }))
+      await refreshPayloads()
+    } catch (error) {
+      addToast(error.message || t('storage_hub.console_error'), "error")
+    }
+    setTimeout(() => setDownloadModal({ show: false }), 800)
   }
 
   const performUpload = async (file, mode = 'new') => {
@@ -510,6 +545,14 @@ function App() {
       addToast(e.message || t("app.toasts.upload_failed", "Upload failed"), "error")
     }
     setTimeout(() => setDownloadModal({ show: false }), 800)
+  }
+
+  const resolveImportConflict = (mode) => {
+    if (uploadConflictModal.path) {
+      performConsoleImport(uploadConflictModal.path, uploadConflictModal.fileName, mode)
+    } else if (uploadConflictModal.file) {
+      performUpload(uploadConflictModal.file, mode)
+    }
   }
 
   const handleInstall = async (p, sourceId, repoUrl, options = {}) => {
@@ -744,7 +787,7 @@ function App() {
 
       <Modal
         show={uploadConflictModal.show}
-        title={t("app.modals.overwrite.title", "Upload Payload")}
+        title={t("app.modals.import_conflict.title", "Install Payload")}
         onClose={() => setUploadConflictModal({ show: false, file: null, folderName: '' })}
         footer={
           <div className="flex flex-col sm:flex-row w-full gap-3">
@@ -757,14 +800,14 @@ function App() {
             </button>
             <button
               type="button"
-              onClick={() => performUpload(uploadConflictModal.file, 'replace')}
+              onClick={() => resolveImportConflict('replace')}
               className="flex-1 py-3 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black uppercase text-sm transition-all shadow-lg"
             >
               {t("storage_hub.conflict_replace", "Replace")}
             </button>
             <button
               type="button"
-              onClick={() => performUpload(uploadConflictModal.file, 'keep_both')}
+              onClick={() => resolveImportConflict('keep_both')}
               className="flex-1 py-3 px-4 rounded-xl bg-ps-blue hover:bg-ps-blue/80 text-white font-black uppercase text-sm transition-all shadow-lg"
             >
               {t("storage_hub.conflict_keep_both", "Keep both")}
@@ -1065,6 +1108,7 @@ function App() {
               onInstall={handleInstall}
               onDelete={handleDelete}
               onUpload={handleUpload}
+              onConsoleImport={handleConsoleImport}
               onImportFromUsb={handleImportFromUsb}
               config={config}
               ip={ip}
