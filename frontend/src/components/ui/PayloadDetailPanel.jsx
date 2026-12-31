@@ -12,11 +12,12 @@ import {
   Globe,
 } from 'lucide-react';
 import { parseMarkdown } from '../../utils/markdown';
-import { isGitHubUrl } from '../../utils/payloadStatus';
+import { isGitHubUrl, isOfficialSelfUpdate } from '../../utils/payloadStatus';
 import { useTranslation } from 'react-i18next';
 import PayloadIcon from './PayloadIcon';
 import Modal from './Modal';
 import ReleaseDetails from './ReleaseDetails';
+import PayloadVersions from './PayloadVersions';
 
 const GithubIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -351,6 +352,19 @@ const PayloadDetailPanel = ({
           )}
         </div>
       </div>
+
+      {payload.id && !isOfficialSelfUpdate(payload, srcUrl) && (
+        <PayloadVersions
+          key={JSON.stringify([srcUrl, payload.id, payload.version, payload.checksum])}
+          payload={payload}
+          srcUrl={srcUrl}
+          statusInfo={statusInfo}
+          isInstalling={isInstalling}
+          onSelect={release => onInstall(
+            { ...payload, ...release, requestedVersion: release.version }, srcId, srcUrl, statusInfo
+          )}
+        />
+      )}
 
       <ReleaseDetails
         key={JSON.stringify([srcUrl, payload.id, payload.filename, payload.version, payload.source_direct, payload.url, payload.source, payload.repository, payload.repo_url])}

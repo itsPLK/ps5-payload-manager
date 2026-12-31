@@ -12,6 +12,7 @@
 #include <ctype.h>
 
 #include "sources.h"
+#include "versions.h"
 #include "repository.h"
 #include "slot.h"
 #include "sha256.h"
@@ -552,6 +553,25 @@ size_t sources_icons_json(const char *source_id, char *buf, size_t size) {
     pthread_mutex_unlock(&repository_cache_mutex);
     return result;
 }
+
+/* Keep only the last upstream list, so choosing a row does not consume a
+ * second GitHub request. The catalog is still resolved on every install. */
+static pthread_mutex_t versions_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static struct {
+    char asset[1024];
+    RepoVersion *rows;
+    size_t count;
+    time_t checked;
+} release_cache;
+
+static void clear_release_cache(void) {
+    pthread_mutex_lock(&versions_mutex);
+    free(release_cache.rows);
+    memset(&release_cache, 0, sizeof(release_cache));
+    pthread_mutex_unlock(&versions_mutex);
+}
+
 static int cache_filename(const char *name) {
     size_t prefix, digits;
     if (!strncmp(name, "repo_cache_", 11)) { prefix = 11; digits = 8; }
@@ -570,16 +590,29 @@ static int cache_filename(const char *name) {
     return 1;
 }
 int sources_clear_cache(void) {
+    clear_release_cache();
+
     pthread_mutex_lock(&repository_cache_mutex);
-    DIR *directory = opendir(BASE_DATA_DIR); int result = directory ? 0 : (errno == ENOENT ? 0 : -1);
+
+    DIR *directory = opendir(BASE_DATA_DIR);
+    int result = directory ? 0 : (errno == ENOENT ? 0 : -1);
+
     if (directory) {
         struct dirent *entry;
-        while ((entry = readdir(directory))) if (cache_filename(entry->d_name)) {
-            if (unlinkat(dirfd(directory), entry->d_name, 0) && errno != ENOENT) result = -1;
+
+        while ((entry = readdir(directory))) {
+            if (cache_filename(entry->d_name)) {
+                if (unlinkat(dirfd(directory), entry->d_name, 0) && errno != ENOENT) {
+                    result = -1;
+                }
+            }
         }
+
         closedir(directory);
     }
+
     pthread_mutex_unlock(&repository_cache_mutex);
+
     return result;
 }
 
@@ -756,77 +789,360 @@ size_t sources_multi_repository_list_json(char *buf, size_t size, int force_refr
     return result;
 }
 
+/* Resolve the same source for the version list and the install, including
+ * legacy default URLs and catalog IDs. Version selection requires a configured source. */
+static int resolve_source(const char *source_url, SourceEntry *source) {
+    SourceEntry *sources = calloc(MAX_SOURCES, sizeof(SourceEntry));
+
+    if (!sources) {
+        return -1;
+    }
+
+    int source_count = 0;
+    int found = 1;
+
+    if (load_sources(sources, &source_count)) {
+        free(sources);
+        return -1;
+    }
+
+    if (source_url && source_url[0]) {
+        found = 0;
+
+        char requested_hash[16];
+        slot_source_hash(source_url, requested_hash, sizeof(requested_hash));
+
+        for (int i = 0; i < source_count; i++) {
+            if (strcmp(sources[i].url, source_url) == 0 || strcmp(sources[i].id, source_url) == 0) {
+                *source = sources[i];
+                found = 1;
+                break;
+            }
+
+            char source_hash[16];
+            slot_source_hash(sources[i].url, source_hash, sizeof(source_hash));
+
+            if (strcmp(requested_hash, source_hash) == 0) {
+                *source = sources[i];
+                found = 1;
+                break;
+            }
+        }
+
+        if (!found) {
+            strncpy(source->id, "custom", sizeof(source->id) - 1);
+            strncpy(source->name, "Custom Repository", sizeof(source->name) - 1);
+            strncpy(source->url, source_url, sizeof(source->url) - 1);
+        }
+    } else {
+        *source = sources[0];
+    }
+
+    free(sources);
+
+    return found;
+}
+
+static size_t upstream_versions(const RepoPayload *entry, RepoVersion *rows) {
+    char api_url[256];
+
+    if (github_versions_url(entry, api_url, sizeof(api_url))) {
+        return 0;
+    }
+
+    pthread_mutex_lock(&versions_mutex);
+
+    time_t now = time(NULL);
+    const char *asset_url = *entry->source_direct ? entry->source_direct : entry->url;
+
+    if (!strcmp(release_cache.asset, asset_url) &&
+        now >= release_cache.checked &&
+        now - release_cache.checked < 600) {
+        size_t count = release_cache.count;
+
+        if (count) {
+            memcpy(rows, release_cache.rows, count * sizeof(*rows));
+        }
+
+        pthread_mutex_unlock(&versions_mutex);
+        return count;
+    }
+
+    pthread_mutex_unlock(&versions_mutex);
+
+    size_t count = SIZE_MAX;
+    char temp_path[] = BASE_DATA_DIR "/.versions-XXXXXX";
+    int file_descriptor = mkstemp(temp_path);
+
+    if (file_descriptor >= 0) {
+        char *json = NULL;
+        size_t size = 0;
+
+        if (!close(file_descriptor) &&
+            !download_to_file_limited(api_url, temp_path, 4 * 1024 * 1024) &&
+            !read_file_text(temp_path, &json, &size) &&
+            size == strlen(json)) {
+            count = github_versions(json, entry, rows);
+        }
+
+        free(json);
+        remove(temp_path);
+    }
+
+    if (count != SIZE_MAX) {
+        RepoVersion *cached_versions = count ? malloc(count * sizeof(*rows)) : NULL;
+
+        if (!count || cached_versions) {
+            if (count) {
+                memcpy(cached_versions, rows, count * sizeof(*rows));
+            }
+
+            pthread_mutex_lock(&versions_mutex);
+            free(release_cache.rows);
+            release_cache.rows = cached_versions;
+            release_cache.count = count;
+            release_cache.checked = now;
+            strcpy(release_cache.asset, asset_url);
+            pthread_mutex_unlock(&versions_mutex);
+        }
+    }
+
+    return count;
+}
+
+/* Read the item and its history from the same catalog snapshot. The caller
+ * owns *manifest on success. Ordinary installs never request release metadata. */
+static int cached_entry(const char *url, const char *id, RepoPayload *entry, char **manifest) {
+    char path[512];
+    char timestamp_path[512];
+    char *json = NULL;
+
+    get_cache_paths(url, path, sizeof(path), timestamp_path, sizeof(timestamp_path));
+
+    size_t size = 0;
+    size_t count = 0;
+    RepoPayload *items = NULL;
+
+    if (read_file_text(path, &json, &size)) {
+        return errno == ENOENT ? SOURCES_LOOKUP_MISSING : SOURCES_LOOKUP_UNAVAILABLE;
+    }
+
+    int result = SOURCES_LOOKUP_UNAVAILABLE;
+
+    if (!parse_repository_payloads(json, &items, &count)) {
+        result = SOURCES_LOOKUP_MISSING;
+
+        for (size_t i = 0; i < count; i++) {
+            if (strcmp(items[i].id, id)) {
+                continue;
+            }
+
+            *entry = items[i];
+            result = SOURCES_LOOKUP_FOUND;
+            break;
+        }
+    }
+
+    free(items);
+
+    if (manifest && result == SOURCES_LOOKUP_FOUND) {
+        *manifest = json;
+    } else {
+        free(json);
+    }
+
+    return result;
+}
+
+/* Takes ownership of the catalog and releases it before any network call. */
+static size_t load_versions(char *manifest, const RepoPayload *entry, RepoVersion **rows) {
+    *rows = calloc(MAX_REPO_VERSIONS, sizeof(**rows));
+
+    if (!*rows) {
+        free(manifest);
+        return SIZE_MAX;
+    }
+
+    size_t count = catalog_versions(manifest, entry, *rows);
+    free(manifest);
+
+    if (count == SIZE_MAX) {
+        count = upstream_versions(entry, *rows);
+    }
+
+    return count;
+}
+
+static int install_entry(const char *url, const char *id, const char *version, RepoPayload *entry) {
+    char *manifest = NULL;
+    int result = cached_entry(url, id, entry, version ? &manifest : NULL);
+
+    if (result != SOURCES_LOOKUP_FOUND || !version) {
+        return result;
+    }
+
+    if (!strcmp(entry->version, version)) {
+        free(manifest);
+        return SOURCES_LOOKUP_FOUND;
+    }
+
+    RepoVersion *rows;
+    size_t count = load_versions(manifest, entry, &rows);
+
+    if (count == SIZE_MAX) {
+        free(rows);
+        return SOURCES_LOOKUP_UNAVAILABLE;
+    }
+
+    result = SOURCES_LOOKUP_MISSING;
+
+    for (size_t i = 0; i < count; i++) {
+        const RepoVersion *release = &rows[i];
+
+        if (strcmp(release->version, version)) {
+            continue;
+        }
+
+        strcpy(entry->version, release->version);
+        strcpy(entry->filename, release->filename);
+        strcpy(entry->url, release->url);
+        strcpy(entry->source_direct, release->source_direct);
+        strcpy(entry->checksum, release->checksum);
+        strcpy(entry->last_update, release->last_update);
+        entry->release_notes[0] = 0;
+        result = SOURCES_LOOKUP_FOUND;
+        break;
+    }
+
+    free(rows);
+
+    return result;
+}
+
+size_t sources_versions_json(const char *source_url, const char *id, char *buf, size_t size) {
+    SourceEntry source = {0};
+    char safe_id[128];
+    char *manifest = NULL;
+
+    if (!id ||
+        slot_slug(id, safe_id, sizeof(safe_id)) ||
+        !*safe_id ||
+        is_pldmgr_name(safe_id) ||
+        resolve_source(source_url, &source) != 1) {
+        return json_format(buf, size, "{\"ok\":false}");
+    }
+
+    RepoPayload *entry = malloc(sizeof(*entry));
+
+    if (!entry) {
+        return 0;
+    }
+
+    int lookup = cached_entry(source.url, safe_id, entry, &manifest);
+
+    if (lookup != SOURCES_LOOKUP_FOUND && !sources_ensure_fresh(source.url, 0)) {
+        lookup = cached_entry(source.url, safe_id, entry, &manifest);
+    }
+
+    if (lookup != SOURCES_LOOKUP_FOUND) {
+        free(entry);
+        return json_format(buf, size, "{\"ok\":false}");
+    }
+
+    RepoVersion *rows;
+    size_t count = load_versions(manifest, entry, &rows);
+    free(entry);
+
+    if (count == SIZE_MAX) {
+        free(rows);
+        return json_format(buf, size, "{\"ok\":false}");
+    }
+
+    JsonListBuilder builder = { buf, size, 0, 1, 0 };
+    json_append(&builder, "{\"ok\":true,\"versions\":[");
+
+    for (size_t i = 0; i < count && !builder.error; i++) {
+        char escaped_version[6 * 64];
+        char escaped_filename[6 * 256];
+        char escaped_date[6 * 64];
+
+        json_escape_checked(&builder, rows[i].version, escaped_version, sizeof(escaped_version));
+        json_escape_checked(&builder, rows[i].filename, escaped_filename, sizeof(escaped_filename));
+        json_escape_checked(&builder, rows[i].last_update, escaped_date, sizeof(escaped_date));
+
+        json_append(
+            &builder,
+            "%s{\"version\":\"%s\",\"filename\":\"%s\",\"last_update\":\"%s\",\"checksum\":\"%s\"}",
+            i ? "," : "",
+            escaped_version,
+            escaped_filename,
+            escaped_date,
+            rows[i].checksum
+        );
+    }
+
+    free(rows);
+    json_append(&builder, "]}");
+
+    return builder.pos;
+}
+
 /* One install or update at a time; the payload API reports "busy" instead of waiting. */
 static pthread_mutex_t install_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static int repo_install(const char *source_url, const char *id,
+static int repo_install(const char *source_url, const char *id, const char *version,
                         const char *mode, const char *replace_slot,
                         char *out_json, size_t out_size, int *failure) {
-    JsonListBuilder jb = { out_json, out_size, 0, 1, 0 };
+    JsonListBuilder builder = { out_json, out_size, 0, 1, 0 };
     *failure = SOURCES_INSTALL_FAILED;
+
     if (!slot_mode_valid(mode)) {
-        json_append(&jb, "{\"ok\":false,\"message\":\"Invalid storage mode\"}"); return -1;
+        json_append(&builder, "{\"ok\":false,\"message\":\"Invalid storage mode\"}");
+        return -1;
     }
+
     char safe_id[128];
     slot_slug(id, safe_id, sizeof(safe_id));
+
     if (safe_id[0] == '\0') {
-        json_append(&jb, "{\"ok\":false,\"message\":\"Missing payload id\"}");
+        json_append(&builder, "{\"ok\":false,\"message\":\"Missing payload id\"}");
         return -1;
     }
 
-    SourceEntry *sources = calloc(MAX_SOURCES, sizeof(SourceEntry));
-    if (!sources) {
-        json_append(&jb, "{\"ok\":false,\"message\":\"Memory error\"}");
+    SourceEntry source = {0};
+    int configured = resolve_source(source_url, &source);
+
+    if (configured < 0) {
+        json_append(&builder, "{\"ok\":false,\"message\":\"Failed to read sources\"}");
         return -1;
     }
-    int src_count = 0;
-    if (load_sources(sources, &src_count)) { free(sources); json_append(&jb, "{\"ok\":false,\"message\":\"Failed to read sources\"}"); return -1; }
 
-    /* Match source */
-    SourceEntry src;
-    memset(&src, 0, sizeof(src));
-    if (source_url && source_url[0]) {
-        int found = 0;
-        char h_req[16];
-        slot_source_hash(source_url, h_req, sizeof(h_req));
-        for (int i = 0; i < src_count; i++) {
-            if (strcmp(sources[i].url, source_url) == 0 || strcmp(sources[i].id, source_url) == 0) {
-                src = sources[i];
-                found = 1;
-                break;
-            }
-            char h_src[16];
-            slot_source_hash(sources[i].url, h_src, sizeof(h_src));
-            if (strcmp(h_req, h_src) == 0) {
-                src = sources[i];
-                found = 1;
-                break;
-            }
-        }
-        if (!found) {
-            strncpy(src.id, "custom", sizeof(src.id) - 1);
-            strncpy(src.name, "Custom Repository", sizeof(src.name) - 1);
-            strncpy(src.url, source_url, sizeof(src.url) - 1);
-        }
-    } else {
-        src = sources[0];
+    if (version && (!configured || !*version || is_pldmgr_name(safe_id))) {
+        json_append(&builder, "{\"ok\":false,\"message\":\"Invalid source or version selection\"}");
+        return -1;
     }
-    free(sources);
 
-    int self_update = !strcmp(safe_id, "pldmgr") && is_pldmgr_official_source(src.url);
-    if (is_pldmgr_name(safe_id) && (!self_update ||
-        (source_url && source_url[0] && !is_pldmgr_official_source(source_url) && strcmp(source_url, src.id)))) {
-        json_append(&jb, "{\"ok\":false,\"message\":\"Payload Manager updates require the official repository\"}"); return -1;
+    int self_update = !strcmp(safe_id, "pldmgr") && is_pldmgr_official_source(source.url);
+
+    if (is_pldmgr_name(safe_id) &&
+        (!self_update ||
+         (source_url && source_url[0] &&
+          !is_pldmgr_official_source(source_url) &&
+          strcmp(source_url, source.id)))) {
+        json_append(&builder, "{\"ok\":false,\"message\":\"Payload Manager updates require the official repository\"}");
+        return -1;
     }
+
     if (self_update && ((mode && mode[0]) || (replace_slot && replace_slot[0]))) {
-        json_append(&jb, "{\"ok\":false,\"message\":\"Self-updates do not support storage modes\"}"); return -1;
+        json_append(&builder, "{\"ok\":false,\"message\":\"Self-updates do not support storage modes\"}");
+        return -1;
     }
 
-    char h8[16];
-    slot_source_hash(src.url, h8, sizeof(h8));
+    char source_hash[16];
+    slot_source_hash(source.url, source_hash, sizeof(source_hash));
 
     char target_slot[128];
-    slot_repo_key(safe_id, src.url, target_slot, sizeof(target_slot));
+    slot_repo_key(safe_id, source.url, target_slot, sizeof(target_slot));
 
     /* Conflict check if mode not specified */
     int is_mode_replace = (mode && strcmp(mode, "replace") == 0);
@@ -835,10 +1151,12 @@ static int repo_install(const char *source_url, const char *id,
     if (!self_update && !is_mode_replace && !is_mode_keep_both) {
         SlotMeta *existing_slots = NULL;
         size_t existing_count = 0;
+
         if (slot_list_all(&existing_slots, &existing_count) != 0) {
-            json_append(&jb, "{\"ok\":false,\"message\":\"Failed to scan installed slots\"}");
+            json_append(&builder, "{\"ok\":false,\"message\":\"Failed to scan installed slots\"}");
             return -1;
         }
+
         if (existing_slots) {
             for (size_t i = 0; i < existing_count; i++) {
                 if (strcmp(existing_slots[i].kind, SLOT_KIND_REPO) == 0 &&
@@ -846,97 +1164,70 @@ static int repo_install(const char *source_url, const char *id,
                     strcmp(existing_slots[i].slot_key, target_slot) != 0) {
                     char existing_hash[16];
                     slot_source_hash(existing_slots[i].source_url, existing_hash, sizeof(existing_hash));
-                    if (!strcmp(existing_hash, h8)) continue;
-                    /* Conflict found with another source! */
-                    char c_slot[6 * 128], c_name[6 * 256], c_ver[6 * 64];
-                    json_escape_checked(&jb, existing_slots[i].slot_key, c_slot, sizeof(c_slot));
-                    json_escape_checked(&jb, existing_slots[i].source_name, c_name, sizeof(c_name));
-                    json_escape_checked(&jb, existing_slots[i].version, c_ver, sizeof(c_ver));
 
-                    json_append(&jb,
-                             "{\"ok\":false,\"conflict\":{\"slot\":\"%s\",\"source_name\":\"%s\",\"version\":\"%s\"}}",
-                             c_slot, c_name, c_ver);
-                    slot_free_all(existing_slots);
-                    return jb.error ? -1 : 0; /* Handled conflict, return 200 JSON with conflict object */
+                    if (!strcmp(existing_hash, source_hash)) {
+                        continue;
+                    }
+
+                    /* Conflict found with another source! */
+                    char conflict_slot[6 * 128];
+                    char conflict_name[6 * 256];
+                    char conflict_version[6 * 64];
+
+                    json_escape_checked(&builder, existing_slots[i].slot_key, conflict_slot, sizeof(conflict_slot));
+                    json_escape_checked(&builder, existing_slots[i].source_name, conflict_name, sizeof(conflict_name));
+                    json_escape_checked(&builder, existing_slots[i].version, conflict_version, sizeof(conflict_version));
+
+                    json_append(
+                        &builder,
+                        "{\"ok\":false,\"conflict\":{\"slot\":\"%s\",\"source_name\":\"%s\",\"version\":\"%s\"}}",
+                        conflict_slot, conflict_name, conflict_version
+                    );
+                        slot_free_all(existing_slots);
+                    return builder.error ? -1 : 0; /* Handled conflict, return 200 JSON with conflict object */
                 }
             }
+
             slot_free_all(existing_slots);
         }
     }
 
-    /* Load cached repository */
-    char cache_path[512], ts_path[512];
-    get_cache_paths(src.url, cache_path, sizeof(cache_path), ts_path, sizeof(ts_path));
+    RepoPayload *entry = calloc(1, sizeof(*entry));
 
-    RepoPayload *items = NULL;
-    size_t count = 0;
-    int refreshed = 0;
-
-    char *cached = NULL;
-    size_t csize = 0;
-    if (read_file_text(cache_path, &cached, &csize) == 0 && cached) {
-        int parsed = parse_repository_payloads(cached, &items, &count);
-        free(cached);
-        if (parsed != 0) {
-            json_append(&jb, "{\"ok\":false,\"message\":\"Failed to parse repository\"}");
-            return -1;
-        }
-    }
-
-    int found_idx = -1;
-    for (size_t i = 0; i < count; i++) {
-        if (strcmp(items[i].id, safe_id) == 0) {
-            found_idx = (int)i;
-            break;
-        }
-    }
-
-    if (found_idx < 0) {
-        /* Missing from cache, force refresh */
-        if (items) free(items);
-        items = NULL;
-        count = 0;
-        sources_ensure_fresh(src.url, 1);
-        refreshed = 1;
-
-        if (read_file_text(cache_path, &cached, &csize) == 0 && cached) {
-            int parsed = parse_repository_payloads(cached, &items, &count);
-            free(cached);
-            if (parsed != 0) {
-                json_append(&jb, "{\"ok\":false,\"message\":\"Failed to parse repository\"}");
-                return -1;
-            }
-            for (size_t i = 0; i < count; i++) {
-                if (strcmp(items[i].id, safe_id) == 0) {
-                    found_idx = (int)i;
-                    break;
-                }
-            }
-        }
-    }
-
-    if (found_idx < 0) {
-        if (items) free(items);
-        *failure = SOURCES_INSTALL_NOT_IN_CATALOG;
-        json_append(&jb, "{\"ok\":false,\"message\":\"Payload no longer in repository\"}");
-        return -1;
-    }
-
-    RepoPayload *entry = (RepoPayload *)calloc(1, sizeof(RepoPayload));
     if (!entry) {
-        if (items) free(items);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Out of memory\"}");
+        json_append(&builder, "{\"ok\":false,\"message\":\"Out of memory\"}");
         return -1;
     }
-    *entry = items[found_idx];
-    free(items);
-    items = NULL;
+
+    int refreshed = 0;
+    int lookup = install_entry(source.url, safe_id, version, entry);
+
+    if (lookup == SOURCES_LOOKUP_MISSING) {
+        sources_ensure_fresh(source.url, 1);
+        refreshed = 1;
+        lookup = install_entry(source.url, safe_id, version, entry);
+    }
+
+    if (lookup != SOURCES_LOOKUP_FOUND) {
+        free(entry);
+
+        if (lookup == SOURCES_LOOKUP_MISSING) {
+            *failure = SOURCES_INSTALL_NOT_IN_CATALOG;
+        }
+
+        json_append(&builder, "{\"ok\":false,\"message\":\"%s\"}",
+                    lookup == SOURCES_LOOKUP_UNAVAILABLE ? "Repository unavailable" :
+                    version ? "Selected version unavailable" : "Payload no longer in repository");
+        return -1;
+    }
 
     /* Block installing pldmgr as a payload */
-    if (!self_update && (is_pldmgr_name(safe_id) || is_pldmgr_name(entry->id) ||
-        is_pldmgr_name(entry->filename) || is_pldmgr_name(entry->name))) {
+    if (!self_update && (is_pldmgr_name(safe_id) ||
+                         is_pldmgr_name(entry->id) ||
+                         is_pldmgr_name(entry->filename) ||
+                         is_pldmgr_name(entry->name))) {
         free(entry);
-        json_append(&jb,
+        json_append(&builder,
                  "{\"ok\":false,\"message\":\"Payload Manager cannot be installed as a payload\"}");
         return -1;
     }
@@ -944,93 +1235,124 @@ static int repo_install(const char *source_url, const char *id,
     /* Validate filename */
     if (entry->filename[0] == '\0' || strstr(entry->filename, "/") || strstr(entry->filename, "..")) {
         free(entry);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Invalid payload filename in repository\"}");
+        json_append(&builder, "{\"ok\":false,\"message\":\"Invalid payload filename in repository\"}");
         return -1;
     }
-    const char *ext = strrchr(entry->filename, '.');
-    if (!ext || (strcasecmp(ext, ".elf") != 0 && strcasecmp(ext, ".bin") != 0)) {
+
+    const char *extension = strrchr(entry->filename, '.');
+
+    if (!extension || (strcasecmp(extension, ".elf") != 0 && strcasecmp(extension, ".bin") != 0)) {
         free(entry);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Unsupported file extension in repository\"}");
+        json_append(&builder, "{\"ok\":false,\"message\":\"Unsupported file extension in repository\"}");
         return -1;
     }
 
     /* Download into a unique private file, never an installed slot. */
     if (ensure_dir_recursive(PAYLOADS_STORAGE_DIR)) {
         free(entry);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Failed to create storage directory\"}"); return -1;
+        json_append(&builder, "{\"ok\":false,\"message\":\"Failed to create storage directory\"}");
+        return -1;
     }
+
     char part_path[768];
     snprintf(part_path, sizeof(part_path), "%s/.download-XXXXXX", PAYLOADS_STORAGE_DIR);
     int part_fd = mkstemp(part_path);
+
     if (part_fd < 0) {
-        free(entry); json_append(&jb, "{\"ok\":false,\"message\":\"Failed to stage download\"}"); return -1;
+        free(entry);
+        json_append(&builder, "{\"ok\":false,\"message\":\"Failed to stage download\"}");
+        return -1;
     }
+
     if (close(part_fd)) {
-        remove(part_path); free(entry);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Failed to close staging file\"}"); return -1;
+        remove(part_path);
+        free(entry);
+        json_append(&builder, "{\"ok\":false,\"message\":\"Failed to close staging file\"}");
+        return -1;
     }
 
     /* At most two attempts. Every entry, including a refreshed replacement,
      * is validated before downloading and verifies its own supplied checksum. */
     int installed_bytes_verified = 0;
+
     for (int attempt = 0; attempt < 2; attempt++) {
-        if ((self_update ? repository_self_update_entry_valid(entry, src.url) : repository_entry_valid(entry)) &&
+        if ((self_update
+                 ? repository_self_update_entry_valid(entry, source.url)
+                 : repository_entry_valid(entry)) &&
             download_to_file(entry->url, part_path) == 0) {
-            char calc[65];
+            char calculated_checksum[65];
+
             if (!entry->checksum[0] ||
-                (!compute_sha256_file(part_path, calc) && !strcasecmp(calc, entry->checksum))) {
-                installed_bytes_verified = 1; break;
+                (!compute_sha256_file(part_path, calculated_checksum) &&
+                 !strcasecmp(calculated_checksum, entry->checksum))) {
+                installed_bytes_verified = 1;
+                break;
             }
         }
-        if (refreshed || attempt == 1 || sources_ensure_fresh(src.url, 1)) break;
+
+        if (refreshed || attempt == 1 || sources_ensure_fresh(source.url, 1)) {
+            break;
+        }
+
         refreshed = 1;
-        cached = NULL; items = NULL; count = 0;
-        int ref_found = 0;
-        if (!read_file_text(cache_path, &cached, &csize) && cached &&
-            !parse_repository_payloads(cached, &items, &count)) {
-            for (size_t i = 0; i < count; i++) {
-                if (!strcmp(items[i].id, safe_id)) { *entry = items[i]; ref_found = 1; break; }
-            }
+
+        if (install_entry(source.url, safe_id, version, entry) != SOURCES_LOOKUP_FOUND) {
+            break;
         }
-        free(cached); free(items); cached = NULL; items = NULL;
-        if (!ref_found) break;
     }
+
     if (!installed_bytes_verified) {
-        free(entry); remove(part_path);
+        free(entry);
+        remove(part_path);
         *failure = SOURCES_INSTALL_DOWNLOAD_FAILED;
-        json_append(&jb, "{\"ok\":false,\"message\":\"Download or integrity verification failed\"}"); return -1;
+        json_append(&builder, "{\"ok\":false,\"message\":\"Download or integrity verification failed\"}");
+        return -1;
     }
 
     if (self_update) {
-        int result = repository_install_self_update(entry, src.url, part_path);
-        free(entry); remove(part_path);
+        int result = repository_install_self_update(entry, source.url, part_path);
+        free(entry);
+        remove(part_path);
+
         if (result) {
-            json_append(&jb, "{\"ok\":false,\"message\":\"Self-update must be a newer versioned ELF matching the repository\"}"); return -1;
+            json_append(
+                &builder,
+                "{\"ok\":false,\"message\":\"Self-update must be a newer versioned ELF matching the repository\"}"
+            );
+            return -1;
         }
-        json_append(&jb, "{\"ok\":true,\"self_update\":true,\"restart_required\":true,\"refreshed\":%s}", refreshed ? "true" : "false");
-        return jb.error ? -1 : 0;
+
+        json_append(
+            &builder,
+            "{\"ok\":true,\"self_update\":true,\"restart_required\":true,\"refreshed\":%s}",
+            refreshed ? "true" : "false"
+        );
+        return builder.error ? -1 : 0;
     }
 
     /* Write meta.json */
     SlotMeta *meta = (SlotMeta *)calloc(1, sizeof(SlotMeta));
+
     if (!meta) {
-        free(entry); remove(part_path);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Out of memory\"}");
+        free(entry);
+        remove(part_path);
+        json_append(&builder, "{\"ok\":false,\"message\":\"Out of memory\"}");
         return -1;
     }
+
     meta->schema = PAYLOAD_SLOT_SCHEMA;
     strcpy(meta->kind, SLOT_KIND_REPO);
     strncpy(meta->slot_key, target_slot, sizeof(meta->slot_key) - 1);
     strncpy(meta->filename, entry->filename, sizeof(meta->filename) - 1);
 
     time_t now = time(NULL);
-    struct tm tmv;
-    localtime_r(&now, &tmv);
-    strftime(meta->installed_at, sizeof(meta->installed_at), "%Y-%m-%dT%H:%M:%S%z", &tmv);
+    struct tm installed_time;
+    localtime_r(&now, &installed_time);
+    strftime(meta->installed_at, sizeof(meta->installed_at), "%Y-%m-%dT%H:%M:%S%z", &installed_time);
 
     strncpy(meta->id, safe_id, sizeof(meta->id) - 1);
-    strncpy(meta->source_url, src.url, sizeof(meta->source_url) - 1);
-    strncpy(meta->source_name, src.name, sizeof(meta->source_name) - 1);
+    strncpy(meta->source_url, source.url, sizeof(meta->source_url) - 1);
+    strncpy(meta->source_name, source.name, sizeof(meta->source_name) - 1);
     strncpy(meta->name, entry->name, sizeof(meta->name) - 1);
     strncpy(meta->version, entry->version, sizeof(meta->version) - 1);
     strncpy(meta->checksum, entry->checksum, sizeof(meta->checksum) - 1);
@@ -1047,48 +1369,76 @@ static int repo_install(const char *source_url, const char *id,
     /* An omitted mode preserves the established reinstall/update behavior;
      * explicit new is exclusive, and keep_both also works within one source. */
     const char *commit_mode = mode && mode[0] ? mode : "replace";
-    int committed = slot_commit_file(target_slot, part_path, commit_mode, meta, !is_mode_replace && !is_mode_keep_both,
-                                     committed_slot, sizeof(committed_slot));
-    free(meta); remove(part_path);
+    int committed = slot_commit_file(
+        target_slot,
+        part_path,
+        commit_mode,
+        meta,
+        !is_mode_replace && !is_mode_keep_both,
+        committed_slot, sizeof(committed_slot)
+    );
+
+    free(meta);
+    remove(part_path);
+
     if (committed) {
         free(entry);
-        json_append(&jb, "{\"ok\":false,\"message\":\"Storage commit failed (conflict or I/O error)\"}"); return -1;
+        json_append(&builder, "{\"ok\":false,\"message\":\"Storage commit failed (conflict or I/O error)\"}");
+        return -1;
     }
+
     snprintf(target_slot, sizeof(target_slot), "%s", committed_slot);
     int old_cleanup_failed = 0;
     /* Retire a conflicting source only after the new slot is usable. */
     if (is_mode_replace && replace_slot && replace_slot[0] && strcmp(replace_slot, target_slot)) {
         int autoload_result = pldmgr_autoload_update_config_entry(replace_slot, target_slot);
         int favorites_result = pldmgr_favorites_update_entry(replace_slot, target_slot);
+
         if (autoload_result || favorites_result || slot_delete(replace_slot)) {
             old_cleanup_failed = 1;
             pldmgr_log("[PLDMGR] New repository slot committed; old slot cleanup incomplete: %s\n", replace_slot);
         }
     }
 
-    char sk_e[6 * 128], id_e[6 * 128], ver_e[6 * 64], fn_e[6 * 256];
-    json_escape_checked(&jb, target_slot, sk_e, sizeof(sk_e));
-    json_escape_checked(&jb, safe_id, id_e, sizeof(id_e));
-    json_escape_checked(&jb, entry->version, ver_e, sizeof(ver_e));
-    json_escape_checked(&jb, entry->filename, fn_e, sizeof(fn_e));
+    char escaped_slot[6 * 128];
+    char escaped_id[6 * 128];
+    char escaped_version[6 * 64];
+    char escaped_filename[6 * 256];
 
-    json_append(&jb,
-             "{\"ok\":true,\"slot\":\"%s\",\"id\":\"%s\",\"version\":\"%s\",\"filename\":\"%s\",\"refreshed\":%s%s}",
-             sk_e, id_e, ver_e, fn_e, refreshed ? "true" : "false",
-             old_cleanup_failed ? ",\"warning\":\"New payload installed; previous slot cleanup incomplete\"" : "");
+    json_escape_checked(&builder, target_slot, escaped_slot, sizeof(escaped_slot));
+    json_escape_checked(&builder, safe_id, escaped_id, sizeof(escaped_id));
+    json_escape_checked(&builder, entry->version, escaped_version, sizeof(escaped_version));
+    json_escape_checked(&builder, entry->filename, escaped_filename, sizeof(escaped_filename));
+
+    json_append(&builder,
+        "{\"ok\":true,\"slot\":\"%s\",\"id\":\"%s\",\"version\":\"%s\",\"filename\":\"%s\",\"refreshed\":%s%s}",
+        escaped_slot, escaped_id, escaped_version, escaped_filename, refreshed ? "true" : "false",
+        old_cleanup_failed ? ",\"warning\":\"New payload installed; previous slot cleanup incomplete\"" : "");
 
     pldmgr_log("[PLDMGR] Repo install success: slot=%s id=%s ver=%s\n", target_slot, id, entry->version);
     free(entry);
-    return jb.error ? -1 : 0;
+
+    return builder.error ? -1 : 0;
 }
 
 int sources_repo_install(const char *source_url, const char *id,
                          const char *mode, const char *replace_slot,
                          char *out_json, size_t out_size) {
+    return sources_repo_install_version(source_url, id, NULL, mode, replace_slot, out_json, out_size);
+}
+
+int sources_repo_install_version(const char *source_url, const char *id, const char *version,
+                                 const char *mode, const char *replace_slot,
+                                 char *out_json, size_t out_size) {
     int failure;
+
     pthread_mutex_lock(&install_mutex);
-    int result = repo_install(source_url, id, mode, replace_slot, out_json, out_size, &failure);
+
+    int result = repo_install(source_url, id, version, mode, replace_slot,
+                              out_json, out_size, &failure);
+
     pthread_mutex_unlock(&install_mutex);
+
     return result;
 }
 
@@ -1096,12 +1446,18 @@ int sources_repo_install_nowait(const char *source_url, const char *id,
                                 const char *mode, const char *replace_slot,
                                 char *out_json, size_t out_size, int *failure) {
     if (pthread_mutex_trylock(&install_mutex)) {
-        if (out_size) out_json[0] = '\0';
+        if (out_size) {
+            out_json[0] = '\0';
+        }
         *failure = SOURCES_INSTALL_BUSY;
         return -1;
     }
-    int result = repo_install(source_url, id, mode, replace_slot, out_json, out_size, failure);
+
+    int result = repo_install(source_url, id, NULL, mode, replace_slot,
+                              out_json, out_size, failure);
+
     pthread_mutex_unlock(&install_mutex);
+
     return result;
 }
 
@@ -1131,34 +1487,52 @@ int sources_find_configured(const char *source_url, char *url, size_t url_size,
 }
 
 int sources_catalog_lookup(const char *url, const char *id, int refresh, SourcesCatalogLookup *out) {
-    if (!url || !url[0] || !id || !id[0] || !out) return SOURCES_LOOKUP_UNAVAILABLE;
+    if (!url || !url[0] || !id || !id[0] || !out) {
+        return SOURCES_LOOKUP_UNAVAILABLE;
+    }
+
     memset(out, 0, sizeof(*out));
-    char cache_path[512], ts_path[512];
-    get_cache_paths(url, cache_path, sizeof(cache_path), ts_path, sizeof(ts_path));
+
+    char cache_path[512];
+    char timestamp_path[512];
+    get_cache_paths(url, cache_path, sizeof(cache_path), timestamp_path, sizeof(timestamp_path));
 
     pthread_mutex_lock(&repository_cache_mutex);
+
     long checked = 0;
-    FILE *tf = fopen(ts_path, "r");
-    if (tf) { if (fscanf(tf, "%ld", &checked) != 1) checked = 0; fclose(tf); }
+    FILE *timestamp_file = fopen(timestamp_path, "r");
+
+    if (timestamp_file) {
+        if (fscanf(timestamp_file, "%ld", &checked) != 1) {
+            checked = 0;
+        }
+
+        fclose(timestamp_file);
+    }
+
     long now = (long)time(NULL);
     int force = refresh && (now < checked || now - checked >= SOURCES_FORCED_REFRESH_MIN_SECONDS);
+
     /* A failed refresh keeps the previous cache; report it instead of hiding it. */
     out->stale = ensure_catalog_fresh(url, force) != 0;
-    tf = fopen(ts_path, "r");
-    if (tf) { if (fscanf(tf, "%ld", &checked) != 1) checked = 0; fclose(tf); }
+
+    timestamp_file = fopen(timestamp_path, "r");
+
+    if (timestamp_file) {
+        if (fscanf(timestamp_file, "%ld", &checked) != 1) {
+            checked = 0;
+        }
+
+        fclose(timestamp_file);
+    }
+
     out->checked_at = checked;
 
-    char *cached = NULL; size_t size = 0;
-    RepoPayload *items = NULL; size_t count = 0;
-    int result = SOURCES_LOOKUP_UNAVAILABLE;
-    if (!read_file_text(cache_path, &cached, &size) && cached &&
-        !parse_repository_payloads(cached, &items, &count)) {
-        result = SOURCES_LOOKUP_MISSING;
-        for (size_t i = 0; i < count; i++) {
-            if (!strcmp(items[i].id, id)) { out->entry = items[i]; result = SOURCES_LOOKUP_FOUND; break; }
-        }
-    }
-    free(items); free(cached);
+    int result = access(cache_path, F_OK)
+        ? SOURCES_LOOKUP_UNAVAILABLE
+        : cached_entry(url, id, &out->entry, NULL);
+
     pthread_mutex_unlock(&repository_cache_mutex);
+
     return result;
 }

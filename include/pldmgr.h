@@ -25,6 +25,7 @@
 #define ROUTE_REPO_CACHE_CLEAR "/repository_cache_clear"
 #define ROUTE_REPO_LIST "/repository_payloads"
 #define ROUTE_REPO_REFRESH "/repository_refresh"
+#define ROUTE_REPO_VERSIONS "/repository_versions"
 #define ROUTE_REPO_INSTALL "/repository_install"
 #define ROUTE_UPDATE_CHECK "/update_check"
 #define ROUTE_SOURCES_LIST "/sources_list"

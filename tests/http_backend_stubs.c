@@ -108,10 +108,28 @@ size_t repository_list_json(char *out, size_t size, int refresh) {
 size_t sources_multi_repository_list_json(char *out, size_t size, int refresh) {
     return repository_list_json(out, size, refresh);
 }
-int sources_repo_install(const char *url, const char *id, const char *mode,
-                        const char *replace, char *out, size_t size) {
-    test_mutation_calls++; (void)url; (void)id; (void)mode; (void)replace; json(out, size, "{\"ok\":true}"); return 0;
+
+size_t sources_versions_json(const char *url, const char *id, char *out, size_t size) {
+    (void)url;
+    (void)id;
+
+    return json(out, size, "{\"ok\":true,\"versions\":[]}");
 }
+
+int sources_repo_install_version(const char *url, const char *id, const char *version,
+                                 const char *mode, const char *replace, char *out, size_t size) {
+    test_mutation_calls++;
+    (void)url;
+    (void)id;
+    (void)version;
+    (void)mode;
+    (void)replace;
+
+    json(out, size, "{\"ok\":true}");
+
+    return 0;
+}
+
 int sources_list_json(char *out, size_t size) { json(out, size, "{\"sources\":[]}"); return test_json_failure ? -1 : 0; }
 int sources_save(const char *data, size_t size) {
     test_source_saves++; test_mutation_calls++;

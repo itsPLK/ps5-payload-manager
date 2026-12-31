@@ -3,11 +3,12 @@
 # Tools
 PYTHON := python3
 HOST_CC ?= clang
-CC     := /opt/ps5-payload-sdk/bin/prospero-clang
-STRIP  := /opt/ps5-payload-sdk/bin/prospero-strip
+PS5_PAYLOAD_SDK ?= /opt/ps5-payload-sdk
+SDK    := $(PS5_PAYLOAD_SDK)
+CC     := $(SDK)/bin/prospero-clang
+STRIP  := $(SDK)/bin/prospero-strip
 
 # Paths
-SDK      := /opt/ps5-payload-sdk
 TARGET   := $(SDK)/target
 INCLUDES := -Iinclude -I$(TARGET)/include
 LIBS     := $(TARGET)/lib/libcurl.a \
@@ -21,7 +22,7 @@ LIBS     := $(TARGET)/lib/libcurl.a \
 
 # Source Files
 SRCS := src/main.c src/http_server.c src/config.c src/log_server.c \
-        src/sha256.c src/json_helpers.c src/repository.c src/sources.c \
+        src/sha256.c src/json_helpers.c src/repository.c src/versions.c src/sources.c \
         src/payload_mgr.c src/process_mgr.c \
         src/ps5_launcher.c src/notification.c src/utils.c src/autoload.c \
         src/app_installer.c src/history_mgr.c src/slot.c \
@@ -118,11 +119,16 @@ $(ICON_PNG_HEADER): $(FRONTEND_DIST)
 	@echo "Generating Icon PNG asset header..."
 	$(PYTHON) tools/gen_assets.py frontend/dist/icon.png $(ICON_PNG_HEADER) icon_png
 
+ifneq ($(wildcard $(TARGET)/etc/ca-bundle.crt),)
+$(CA_HEADER): $(TARGET)/etc/ca-bundle.crt
+	$(PYTHON) tools/gen_assets.py $< $@ cacert_pem
+else
 $(CA_HEADER):
 	@echo "Downloading CA bundle..."
 	wget -O include/cacert.pem https://curl.se/ca/cacert.pem
 	$(PYTHON) tools/gen_assets.py include/cacert.pem $(CA_HEADER) cacert_pem
 	rm include/cacert.pem
+endif
 
 $(FRONTEND_DIST):
 	@echo "ERROR: frontend/dist/index.html not found!"

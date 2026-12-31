@@ -2,8 +2,10 @@ import express from 'express';
 import { mutationPolicy } from './mock-policy.js';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
+import { slug } from './src/utils/versions.js';
 
-const app = express();
+export const app = express();
 app.use(mutationPolicy);
 app.use(express.json());
 app.use(express.text({ type: 'text/plain', limit: '1mb' }));
@@ -60,7 +62,25 @@ try {
   ];
 }
 
+const communityUrl = 'https://example.com/community-payloads.json';
+const defaultUrl = 'http://localhost:8081/test_repo.json';
+
+const clockReleases = [3, 2, 1].map(major => ({
+  version: `v${major}.0`,
+  filename: `sample-clock-${major}.0.elf`,
+  last_update: `2026-0${major}-01`,
+  checksum: String(major).repeat(64),
+}));
+
+const sampleClock = {
+  id: 'sample-clock',
+  name: 'Sample Clock',
+  description: 'A clock with multiple releases.',
+  ...clockReleases[0],
+};
+
 const communityRepository = [
+  sampleClock,
   {
     name: "PS5 Hen Test",
     filename: "ps5_hen_test_v1.0.elf",
@@ -87,7 +107,7 @@ let lastRepositoryUpdate = Math.floor(Date.now() / 1000);
 
 let mockSources = [
   { id: 'default', name: 'Official Repository', url: 'https://itsplk.github.io/ps5-payloads-mirror/payloads.json', removable: false },
-  { id: 'source_community', name: 'Community Payloads', url: 'https://example.com/community-payloads.json', removable: true }
+  { id: 'source_community', name: 'Community Payloads', url: communityUrl, removable: true }
 ];
 
 let autoloadStatus = {
@@ -122,7 +142,7 @@ setInterval(() => {
       }
     }
   }
-}, 1000);
+}, 1000).unref();
 
 // --- API Routes ---
 
@@ -134,9 +154,13 @@ app.get('/version', (req, res) => {
   res.send('1.0.2-mock');
 });
 
+const installed = new Map();
+
 app.get('/list_payloads', (req, res) => {
   res.json({
+    items: [...installed.values()],
     payloads: [
+      ...installed.keys(),
       "/data/pldmgr/goldhen_v2.4b17.elf",
       "/data/pldmgr/etaHEN_1.8.elf",
       "/data/pldmgr/kstuff.elf",
@@ -183,7 +207,7 @@ app.get('/repository_payloads', (req, res) => {
       {
         id: 'default',
         name: 'Official Repository',
-        url: 'http://localhost:8081/test_repo.json',
+        url: defaultUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -192,7 +216,7 @@ app.get('/repository_payloads', (req, res) => {
       {
         id: 'source_community',
         name: 'Community Payloads',
-        url: 'https://example.com/community-payloads.json',
+        url: communityUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -210,7 +234,7 @@ app.post('/repository_refresh', (req, res) => {
       {
         id: 'default',
         name: 'Official Repository',
-        url: 'http://localhost:8081/test_repo.json',
+        url: defaultUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -219,7 +243,7 @@ app.post('/repository_refresh', (req, res) => {
       {
         id: 'source_community',
         name: 'Community Payloads',
-        url: 'https://example.com/community-payloads.json',
+        url: communityUrl,
         last_update: lastRepositoryUpdate,
         error: false,
         icons_revision: 'mock-icons-v1',
@@ -263,11 +287,63 @@ app.post('/sources_remove', (req, res) => {
   res.json({ ok: true, message: 'OK' });
 });
 
-app.post('/repository_install', (req, res) => {
-  const { filename } = req.query;
-  if (!filename) {
-    return res.status(400).json({ ok: false, message: 'Missing filename' });
+function lookupPayload({ id, source_url, filename }) {
+  const community = source_url === communityUrl;
+  if (!community && source_url && source_url !== defaultUrl) {
+    return null;
   }
+
+  const catalog = community ? communityRepository : remoteRepository;
+  return catalog.find(payload => id
+    ? (payload.id || slug(payload.name || payload.filename)) === id
+    : payload.filename === filename
+  );
+}
+
+function otherVersions(payload) {
+  return payload === sampleClock ? clockReleases.slice(1) : [];
+}
+
+app.get('/repository_versions', (req, res) => {
+  const payload = lookupPayload(req.query);
+  if (!payload) {
+    return res.status(404).json({ ok: false, message: 'Unknown payload' });
+  }
+
+  res.json({ ok: true, versions: otherVersions(payload) });
+});
+
+app.post('/repository_install', (req, res) => {
+  const { source_url, version } = req.query;
+  const payload = lookupPayload(req.query);
+  if (!payload) {
+    return res.status(400).json({ ok: false, message: 'Unknown payload' });
+  }
+
+  const release = version === undefined
+    ? payload
+    : [payload, ...otherVersions(payload)].find(candidate => candidate.version === version);
+
+  if (!release) {
+    return res.status(400).json({ ok: false, message: 'Unknown version' });
+  }
+
+  const { filename, checksum, last_update } = release;
+  const id = payload.id || slug(payload.name || payload.filename);
+  const slot = `repo/${id}@${source_url === communityUrl ? 'community' : 'default'}`;
+
+  installed.set(slot, {
+    kind: 'repo',
+    slot,
+    id,
+    source_url: source_url || defaultUrl,
+    name: payload.name,
+    version: release.version,
+    filename,
+    checksum,
+    last_update,
+  });
+
   logs.push(`[PLDMGR] Repository install requested: ${filename}`);
   res.json({ ok: true, message: `Installed ${filename}` });
 });
@@ -355,8 +431,10 @@ app.get('/events', (req, res) => {
   });
 });
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`\x1b[36m%s\x1b[0m`, `--- Payload Manager Mock Backend ---`);
-  console.log(`Running at http://localhost:${PORT}`);
-  console.log(`Proxy your Vite requests to this port to test the frontend locally.`);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  app.listen(PORT, '127.0.0.1', () => {
+    console.log(`\x1b[36m%s\x1b[0m`, `--- Payload Manager Mock Backend ---`);
+    console.log(`Running at http://localhost:${PORT}`);
+    console.log(`Proxy your Vite requests to this port to test the frontend locally.`);
+  });
+}

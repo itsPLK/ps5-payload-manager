@@ -56,6 +56,7 @@ To create a repository, you must host a JSON file that conforms to the following
 | **`name`** (item-level) | String | Yes | Human-readable name of the specific payload. |
 | **`filename`** (item-level) | String | Yes | The exact filename (including extension like `.elf`, `.bin`) when saved. |
 | **`url`** (item-level) | String | Yes | Direct HTTP or HTTPS link where the payload binary can be downloaded. |
+| **`versions`** (item-level) | Array | No | Up to 50 alternative releases for [Other Versions](#other-versions). |
 | **`version`** (item-level) | String | No | Version string used for update checks (e.g. `"v1.0"`). Follows version comparison rules described below. |
 | **`last_update`** (item-level) | String | No | ISO 8601 date (e.g. `"2026-10-11"`). Serves as a tie-breaker when version strings compare equal. |
 | **`description`** (item-level) | String | No | A description of what the payload does, displayed in the dashboard. |
@@ -66,9 +67,41 @@ To create a repository, you must host a JSON file that conforms to the following
 | **`icon_key`** (item-level) | String | No | Key in the separate catalog’s `icons` map, up to 127 UTF-8 bytes. Multiple payloads can share one key. |
 | **`details_url`** (item-level) | String | No | URL to documentation or README markdown for the payload. |
 | **`release_notes`** (item-level) | String | No | Legacy inline release notes for this version. The frontend ignores this field and fetches current notes directly from GitHub for the catalog download tag or version, shown in the collapsible Release details section above the README. It never substitutes GitHub’s latest release. The backend field holds up to 2047 UTF-8 bytes, with UTF-8-safe truncation and an ellipsis when exceeded. This is a byte budget, not 2000 Unicode characters. |
+| **`source_direct`** (item-level) | String | No | Direct upstream release asset. The picker uses it to identify builds when the primary URL points to a mirror. |
 | **`source`** (item-level) | String | No | Link to the upstream source repository or releases page. |
 
 ---
+
+### Other Versions
+
+Keep the default release on the payload itself. Add a `versions` array to offer specific releases. Each entry needs its own `version`, `filename`, and direct HTTP or HTTPS `url`. You can also supply `checksum`, `last_update`, and `source_direct` per release. Use the checksum of the file at that release’s URL.
+
+```json
+{
+  "id": "clock",
+  "name": "Clock",
+  "version": "v3.0",
+  "filename": "clock-3.0.elf",
+  "url": "https://example.org/clock-3.0.elf",
+  "versions": [
+    {
+      "version": "v2.0",
+      "filename": "clock-2.0.elf",
+      "url": "https://example.org/clock-2.0.elf",
+      "last_update": "2026-02-15"
+    },
+    {
+      "version": "v1.0",
+      "filename": "clock-1.0.elf",
+      "url": "https://example.org/clock-1.0.elf"
+    }
+  ]
+}
+```
+
+Each release uses the parent ID and source. The picker uses the first 50 valid distinct version strings, skips the default, and sorts them using the version rules below. An empty array disables upstream discovery.
+
+When you omit `versions` and `source_direct` (or `url` when omitted) identifies a GitHub release file with the catalog version as its tag, the manager checks up to 50 recent releases on demand. It matches the same filename or substitutes the release tag in the filename, preserving build variants. Only direct `.elf` and `.bin` assets with a published SHA-256 digest qualify. For archives, renamed files, or older releases without digests, publish the files directly in `versions`.
 
 ### Payload Icons
 

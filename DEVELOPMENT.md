@@ -313,6 +313,14 @@ The baseline uses the previous committed renderer without modifying source files
 reproducing the CDN dependency and unavailable-DOM raw HTML fallback. The test
 blocks external requests; it runs against a local Vite fixture and Chrome.
 
+## Selecting a payload version
+
+The details panel loads `GET /repository_versions?id=clock&source_url=default` when **Other Versions** opens. Each item in the `versions` response contains `version`, `filename`, `last_update`, and `checksum`. The server keeps the most recently queried GitHub asset list in memory for ten minutes. Clearing the repository cache also clears that list.
+
+`POST /repository_install?id=clock&source_url=default&version=v1.0` selects an exact version. URL-encode each parameter. Omitting `version` keeps the default catalog behavior. The server resolves the selected release from the configured repository on each attempt. If the version disappears, installation fails and the existing slot stays usable. The manager’s own updates follow the existing newer-only flow.
+
+Run `python3 tests/run_payload_api_tests.py` for the host install fixtures and `node tests/run_repository_versions_browser_tests.mjs` for the mock dashboard flow.
+
 ## HTTP Access Contract
 
 The native daemon serves the UI/API on HTTP port **8084**. It sends approved
@@ -322,7 +330,7 @@ normally uses **5173** with its same-origin proxy.
 
 | Request class | Method and behavior |
 | --- | --- |
-| Read APIs | GET: `/list_payloads`, `/get_config`, `/processes_list`, `/history_list`, `/repository_payloads`, `/repository_icons?source=<source-id>`, `/sources_list`, `/autoload_status`, `/log`, `/events`, `/version`, `/getip`, `/manage:check`, `/usb_move_check`. Ordinary repository reads may refresh their cache. Anonymous/foreign autoload status reads do not signal frontend readiness. |
+| Read APIs | GET: `/list_payloads`, `/get_config`, `/processes_list`, `/history_list`, `/repository_payloads`, `/repository_versions?id=<id>&source_url=<catalog-url>`, `/repository_icons?source=<source-id>`, `/sources_list`, `/autoload_status`, `/log`, `/events`, `/version`, `/getip`, `/manage:check`, `/usb_move_check`. Ordinary repository reads may refresh their cache. Anonymous/foreign autoload status reads do not signal frontend readiness. |
 | Explicit mutations | POST: `/manage:upload`, `/manage:delete`, `/loadpayload:<slot-or-path>`, `/set_config`, `/abort`, `/autoload_clear`, `/repository_refresh`, `/repository_cache_clear`, `/repository_install`, `/sources_set`, `/sources_add`, `/sources_remove`, `/usb_move_perform`, `/process_kill`, `/shutdown`. GET does not perform these actions. |
 | Preflight | OPTIONS is validated against the requesting origin, route/method and supported headers. Foreign origins do not gain mutation access. |
 | Removed updater compatibility | GET `/update_check` returns `{"status":"none"}`. It does not check, download or apply updates. |

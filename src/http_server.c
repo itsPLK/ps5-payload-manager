@@ -864,6 +864,26 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         if (!len2 || len2 >= RESPONSE_BUFFER_SIZE) return send_serialization_error(conn, resp_buf);
         resp = create_buffer_response(len2, (void *)resp_buf, MHD_RESPMEM_MUST_FREE);
         add_response_header(resp, "Content-Type", "application/json");
+
+    } else if (strcmp(url, ROUTE_REPO_VERSIONS) == 0) {
+        const char *source_url = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "source_url");
+        const char *id = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "id");
+
+        char *buffer;
+        if (!alloc_response_buffer_sized(&buffer, SOURCES_RESPONSE_BUFFER_SIZE)) {
+            return send_out_of_memory(conn);
+        }
+
+        size_t length = sources_versions_json(source_url, id, buffer, SOURCES_RESPONSE_BUFFER_SIZE);
+
+        if (!length) {
+            return send_serialization_error(conn, buffer);
+        }
+
+        resp = create_buffer_response(length, buffer, MHD_RESPMEM_MUST_FREE);
+        add_response_header(resp, "Content-Type", "application/json");
+        add_response_header(resp, "Cache-Control", "no-store");
+
     } else if (strcmp(url, ROUTE_REPO_INSTALL) == 0) {
         const char *id = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "id");
         const char *filename = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "filename");
@@ -889,11 +909,20 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         }
 
         char *resp_buf;
-        if (!alloc_response_buffer_small(&resp_buf))
+        if (!alloc_response_buffer_small(&resp_buf)) {
             return send_out_of_memory(conn);
+        }
 
-        int rc = sources_repo_install(source_url, id, mode, replace_slot, resp_buf, SMALL_RESPONSE_BUFFER_SIZE);
-        if (!resp_buf[0]) return send_serialization_error(conn, resp_buf);
+        const char *requested_version = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "version");
+        int rc = sources_repo_install_version(
+            source_url, id, requested_version, mode, replace_slot,
+            resp_buf, SMALL_RESPONSE_BUFFER_SIZE
+        );
+
+        if (!resp_buf[0]) {
+            return send_serialization_error(conn, resp_buf);
+        }
+
         resp = create_buffer_response(strlen(resp_buf), (void *)resp_buf, MHD_RESPMEM_MUST_FREE);
         add_response_header(resp, "Content-Type", "application/json");
 

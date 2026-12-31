@@ -42,6 +42,12 @@ The **Autoload** tab runs a sequence of payloads every time Payload Manager star
 
 **If `elfldr` is in your autoload list**, put it at the end of the list or add a delay of a few seconds right after it. Launching `elfldr` replaces the loader that is already running, and the new one needs a moment to start. Payloads sent during that moment can fail. You only need `elfldr` in the list if you want to send payloads remotely from other devices.
 
+## Choosing a payload version
+
+Open a payload in the cloud repository and select **Other Versions**. Choose **Install**, **Update**, or **Downgrade** beside a release. The picker shows the installed version and sorts releases newest first. Switching versions keeps the same repository slot, favorites, and autoload entries.
+
+The main install and update buttons use the catalog release. You can still update after a downgrade. Available versions depend on [repository history and compatible GitHub releases](CUSTOM_REPOSITORIES.md#other-versions).
+
 ## Custom Repositories
 You can add third-party payload repositories to the manager. To learn how to create your own repository JSON and host it, see the [Custom Repositories Guide](CUSTOM_REPOSITORIES.md).
 

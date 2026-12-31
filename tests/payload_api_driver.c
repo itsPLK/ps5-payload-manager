@@ -161,6 +161,147 @@ static void reentrant_update(void) {
     CHECK(has("\"error\":\"busy\""));
 }
 
+/* Real version list, download verification and slot replacement with fixture bytes. */
+static void version_selection(void) {
+    memset(net, 0, sizeof(net));
+
+    char digest[65];
+    char manifest[4096];
+    char key[128];
+    char path[512];
+
+    sha_hex("clock one", digest);
+
+    const char *first = "https://files.test/clock-1.elf";
+    const char *latest = "https://files.test/clock-3.elf";
+
+    serve(first, "clock one", 0);
+    serve(latest, "clock three", 0);
+    serve("https://files.test/clock-2.elf", "clock two", 0);
+
+    snprintf(manifest, sizeof(manifest),
+        "{\"payloads\":[{\"name\":\"Clock\",\"id\":\"clock\",\"version\":\"v3\","
+        "\"url\":\"%s\",\"filename\":\"clock-3.elf\",\"versions\":["
+        "{\"version\":\"v1\",\"url\":\"%s\",\"filename\":\"clock-1.elf\","
+        "\"checksum\":\"%s\",\"last_update\":\"2026-01-02\"},"
+        "{\"version\":\"v2+build\",\"url\":\"https://files.test/clock-2.elf\","
+        "\"filename\":\"clock-2.elf\"},"
+        "{\"version\":\"v1\",\"url\":\"https://files.test/duplicate\","
+        "\"filename\":\"duplicate.elf\"},"
+        "{\"version\":\"v3\",\"url\":\"https://files.test/shadow\",\"filename\":\"shadow.elf\"},"
+        "{\"version\":\"bad\",\"url\":\"https://files.test/x\",\"filename\":\"../x.elf\"},"
+        "{\"version\":\"bad-hash\",\"url\":\"https://files.test/x\","
+        "\"filename\":\"x.elf\",\"checksum\":\"abc\"}]}]}",
+        latest, first, digest);
+
+    serve(REPOSITORY_SOURCE_URL, manifest, 0);
+    CHECK(!sources_clear_cache());
+    CHECK(!slot_repo_key("clock", REPOSITORY_SOURCE_URL, key, sizeof(key)));
+
+    CHECK(sources_versions_json("default", "clock", out, sizeof(out)));
+    CHECK(has("\"ok\":true") &&
+          has("\"version\":\"v1\"") &&
+          has("\"version\":\"v2+build\""));
+    CHECK(!has("v3") &&
+          !has("duplicate") &&
+          !has("bad") &&
+          !has("https://"));
+    CHECK(!sources_versions_json(NULL, "clock", out, 8) && !out[0]);
+    CHECK(sources_versions_json("https://unknown.test", "clock", out, sizeof(out)) &&
+          has("\"ok\":false"));
+
+    install(NULL, "clock", NULL);
+    installed_bytes(key, "clock three");
+
+    CHECK(!sources_repo_install_version("default", "clock", "v1", NULL, NULL, out, sizeof(out)));
+    installed_bytes(key, "clock one");
+    CHECK(has("\"version\":\"v1\"") &&
+          has("clock-1.elf"));
+    CHECK(!slot_resolve(key, path, sizeof(path)));
+
+    char *slash = strrchr(path, '/');
+    CHECK(slash);
+    *slash = 0;
+
+    SlotMeta meta;
+    CHECK(!slot_read_meta(path, &meta));
+    CHECK(!strcmp(meta.version, "v1") &&
+          !strcmp(meta.url, first) &&
+          !strcmp(meta.checksum, digest));
+    CHECK(!strcmp(meta.last_update, "2026-01-02") && !strcmp(meta.id, "clock"));
+
+    CHECK(!sources_repo_install_version(NULL, "clock", "v2+build", NULL, NULL, out, sizeof(out)));
+    installed_bytes(key, "clock two");
+
+    /* Unknown, empty, invalid, or corrupt releases never fall back to latest,
+     * even if the catalog is refreshed during an integrity retry. */
+    CHECK(sources_repo_install_version(NULL, "clock", "", NULL, NULL, out, sizeof(out)));
+    CHECK(sources_repo_install_version(NULL, "clock", "bad-hash", NULL, NULL, out, sizeof(out)));
+    CHECK(sources_repo_install_version(NULL, "clock", "v99", NULL, NULL, out, sizeof(out)));
+    CHECK(sources_repo_install_version(NULL, "pldmgr", "v1", NULL, NULL, out, sizeof(out)));
+
+    /* The selected release vanishes between list and install. */
+    CHECK(sources_versions_json(NULL, "clock", out, sizeof(out)) &&
+          has("\"version\":\"v1\""));
+
+    serve(REPOSITORY_SOURCE_URL,
+          "[{\"id\":\"clock\",\"name\":\"Clock\",\"filename\":\"clock-3.elf\","
+          "\"version\":\"v3\",\"url\":\"https://files.test/clock-3.elf\",\"versions\":[]}]", 0);
+    CHECK(!sources_ensure_fresh(REPOSITORY_SOURCE_URL, 1));
+
+    CHECK(sources_repo_install_version(NULL, "clock", "v1", NULL, NULL, out, sizeof(out)));
+    CHECK(hits(first) == 1 && hits(latest) == 1);
+    installed_bytes(key, "clock two");
+
+    serve(REPOSITORY_SOURCE_URL, manifest, 0);
+    CHECK(!sources_ensure_fresh(REPOSITORY_SOURCE_URL, 1));
+
+    serve(first, "wrong bytes", 0);
+
+    CHECK(sources_repo_install_version(NULL, "clock", "v1", NULL, NULL, out, sizeof(out)));
+    CHECK(hits(latest) == 1 && hits(first) == 3);
+    installed_bytes(key, "clock two");
+
+    install(NULL, "clock", NULL);
+    installed_bytes(key, "clock three");
+
+    /* Upstream discovery must select the same build variant and digest. */
+    const char *releases_url = "https://api.github.com/repos/example/clock/releases?per_page=50";
+    const char *asset_url = "https://github.com/example/clock/releases/download/v1/clock-1.elf";
+
+    serve(REPOSITORY_SOURCE_URL,
+          "[{\"id\":\"clock\",\"name\":\"Clock\",\"filename\":\"clock.elf\","
+          "\"version\":\"v3\",\"url\":\"https://files.test/clock-3.elf\","
+          "\"source_direct\":\"https://github.com/example/clock/releases/download/v3/clock-3.elf\"}]", 0);
+    CHECK(!sources_ensure_fresh(REPOSITORY_SOURCE_URL, 1));
+
+    char releases[2048];
+
+    snprintf(releases, sizeof(releases),
+        "[{\"tag_name\":\"v1\",\"draft\":false,\"published_at\":\"2026-01-02T02:00:00Z\","
+        "\"assets\":[{\"name\":\"clock-1.elf\",\"digest\":\"sha256:%s\","
+        "\"browser_download_url\":\"%s\"}]},"
+        "{\"tag_name\":\"v2\",\"assets\":[{\"name\":\"clock-2.elf\",\"digest\":null}]},"
+        "{\"tag_name\":\"v0\",\"assets\":[{\"name\":\"clock-0-extra.elf\","
+        "\"digest\":\"sha256:%s\","
+        "\"browser_download_url\":\"https://github.com/example/clock/releases/download/v0/clock-0-extra.elf\"}]}]",
+        digest, asset_url, digest);
+
+    serve(releases_url, releases, 0);
+    serve(asset_url, "clock one", 0);
+
+    CHECK(sources_versions_json(NULL, "clock", out, sizeof(out)));
+    CHECK(has("\"version\":\"v1\"") &&
+          has("2026-01-02") &&
+          !has("v2") &&
+          !has("v0"));
+    CHECK(!sources_repo_install_version(NULL, "clock", "v1", NULL, NULL, out, sizeof(out)));
+    CHECK(hits(releases_url) == 1 && hits(asset_url) == 1);
+    installed_bytes(key, "clock one");
+
+    CHECK(!sources_clear_cache());
+}
+
 int main(void) {
     char value[256];
     slot_repo_key("demo", REPOSITORY_SOURCE_URL, official_key, sizeof(official_key));
@@ -344,6 +485,7 @@ int main(void) {
         EXPECT(payload_api_launch(NULL, key, out, sizeof(out)), 409); CHECK(has("not_allowed"));
     }
 
+    version_selection();
     printf("Payload API: %d backend checks passed\n", checks);
     return 0;
 }
