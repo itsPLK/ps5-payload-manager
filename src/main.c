@@ -8,7 +8,6 @@
  * This file handles: process init, signal setup, MHD lifecycle, and watchdog.
  */
 
-#include <microhttpd.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,6 +19,7 @@
 
 #include "pldmgr.h"
 #include "config.h"
+#include "http_listener.h"
 #include "http_server.h"
 #include "repository.h"
 #include "slot.h"
@@ -43,25 +43,21 @@ extern int sceUserServiceInitialize(void *);
 
 __attribute__((used)) volatile const char pldmgr_version_sig[] = "PLDMGR_VER:" MENU_VERSION;
 
-static struct MHD_Daemon *start_http_daemon(unsigned int port) {
+static HttpListener *start_http_daemon(unsigned short port) {
     log_stream_start();
-    struct MHD_Daemon *daemon = MHD_start_daemon(
-        MHD_USE_THREAD_PER_CONNECTION | MHD_USE_DEBUG, port,
-        NULL, NULL, &http_on_request, NULL,
-        MHD_OPTION_NOTIFY_COMPLETED, &http_request_completed, NULL,
-        MHD_OPTION_THREAD_STACK_SIZE, (size_t)(1024 * 1024),
-        MHD_OPTION_END);
+    HttpListener *daemon = http_listener_start(
+        port, &http_on_request, NULL, &http_request_completed, NULL, 0);
     if (!daemon) log_stream_stop();
     return daemon;
 }
 
-static void stop_http_daemon(struct MHD_Daemon *daemon) {
+static void stop_http_daemon(HttpListener *daemon) {
     log_stream_stop();
-    MHD_stop_daemon(daemon);
+    http_listener_stop(daemon);
 }
 
 int main(int argc, char *argv[]) {
-    struct MHD_Daemon *daemon;
+    HttpListener *daemon;
     unsigned short port = DEFAULT_PORT;
     pid_t pid;
 
