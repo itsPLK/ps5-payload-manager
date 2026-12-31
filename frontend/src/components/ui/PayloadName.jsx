@@ -63,6 +63,7 @@ const PayloadName = ({ path = '', version: repoVersion, className, versionClassN
           {/* Scrolling text overlay (only visible on hover/focus if overflowing) */}
           <div 
             ref={textRef}
+            data-marquee-text
             className={cn(
               "absolute top-0 left-0 font-bold text-left leading-tight whitespace-nowrap inline-block transition-opacity",
               scrollAmount > 0 ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 animate-marquee" : "opacity-0 pointer-events-none"

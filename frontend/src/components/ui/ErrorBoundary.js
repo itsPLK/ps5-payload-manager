@@ -56,7 +56,7 @@ class ErrorBoundary extends React.Component {
 
       return React.createElement(
         'div',
-        { className: 'min-h-screen bg-[#08080a] text-zinc-100 font-mono p-6 sm:p-10 flex flex-col items-center justify-center z-[999999] relative' },
+        { dir: 'ltr', className: 'min-h-screen bg-[#08080a] text-zinc-100 font-mono p-6 sm:p-10 flex flex-col items-center justify-center z-[999999] relative' },
         React.createElement(
           'div',
           { className: 'w-full max-w-4xl bg-red-950/20 border-2 border-red-500/50 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6' },

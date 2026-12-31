@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { createInstance } from 'i18next';
-import { fallbackCardinalRule, legacyPluralSupport, LANGUAGE_NAMES } from '../src/utils/localeSupport.js';
+import { fallbackCardinalRule, legacyPluralSupport, LANGUAGE_NAMES, isRtlLanguage } from '../src/utils/localeSupport.js';
+
+test('Persian and Arabic locales use RTL direction', () => {
+  for (const locale of ['fa', 'fa-IR', ' fa-IR ', 'ar', 'ar-SA', 'AR_EG']) assert.equal(isRtlLanguage(locale), true, locale);
+  for (const locale of ['', null, undefined, 'en-US', 'nl-NL', 'ur-PK']) assert.equal(isRtlLanguage(locale), false, String(locale));
+});
 
 const folder = new URL('../src/locales/', import.meta.url);
 const resources = {};

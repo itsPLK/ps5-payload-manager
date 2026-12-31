@@ -4,6 +4,7 @@ import { Loader2, Globe, Star, ChevronLeft, ChevronRight, CheckCircle2, Trash2 }
 import PayloadName from './PayloadName'
 import PayloadIcon from './PayloadIcon'
 import { cn, formatSourceTag } from '../../utils/helpers'
+import { isRtlLanguage } from '../../utils/localeSupport'
 
 const PayloadButton = ({
   path = '',
@@ -25,7 +26,8 @@ const PayloadButton = ({
   canMoveLeft,
   canMoveRight,
 }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const isRtl = isRtlLanguage(i18n.resolvedLanguage || i18n.language)
   const safePath = typeof path === 'string' ? path : ''
   const isUsb = Boolean(safePath && safePath.startsWith('/mnt/usb'))
   const iconName = safePath ? safePath.split('/').pop() : (displayName || 'Payload')
@@ -118,7 +120,7 @@ const PayloadButton = ({
         </div>
       </div>
       {isUsb && (
-        <div className="mt-1.5 text-[10px] text-zinc-500 font-medium truncate opacity-60 group-hover:opacity-100 transition-opacity z-10 select-none">
+        <div className="mt-1.5 text-[10px] text-zinc-500 font-medium truncate opacity-60 group-hover:opacity-100 transition-opacity z-10 select-none rtl-bidi-start">
           {safePath}
         </div>
       )}
@@ -127,19 +129,19 @@ const PayloadButton = ({
         <div className="absolute bottom-2 right-3 flex items-center gap-2 z-20">
           <button
             onClick={(e) => { if (canMoveLeft) handleMove(e, -1); }}
-            aria-label={t("app.dashboard.move_left", "Move Left")}
+            aria-label={isRtl ? t("app.dashboard.move_right", "Move Right") : t("app.dashboard.move_left", "Move Left")}
             disabled={!canMoveLeft}
             className="p-1.5 bg-ps-black border border-white/10 rounded-lg hover:bg-ps-blue/20 hover:border-ps-blue hover:text-ps-blue transition-colors disabled:opacity-30 disabled:pointer-events-none text-zinc-400"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4 rtl-flip" />
           </button>
           <button
             onClick={(e) => { if (canMoveRight) handleMove(e, 1); }}
-            aria-label={t("app.dashboard.move_right", "Move Right")}
+            aria-label={isRtl ? t("app.dashboard.move_left", "Move Left") : t("app.dashboard.move_right", "Move Right")}
             disabled={!canMoveRight}
             className="p-1.5 bg-ps-black border border-white/10 rounded-lg hover:bg-ps-blue/20 hover:border-ps-blue hover:text-ps-blue transition-colors disabled:opacity-30 disabled:pointer-events-none text-zinc-400"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-4 h-4 rtl-flip" />
           </button>
         </div>
       )}

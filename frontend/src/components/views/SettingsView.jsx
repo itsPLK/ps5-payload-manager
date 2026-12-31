@@ -375,7 +375,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
                 </div>
               </div>
               <div className="shrink-0 col-start-2 row-start-1 md:ml-8 self-center md:self-auto">
-                <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-zinc-700 group-hover:text-ps-blue group-hover:translate-x-2 transition-all" />
+                <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-zinc-700 group-hover:text-ps-blue group-hover:translate-x-2 transition-all rtl-flip" />
               </div>
               <p className="md:hidden col-span-2 text-xs text-zinc-500 leading-relaxed">
                 {t("settings.manage_sources_desc", "Add, remove, or reorder your payload repositories.")}
@@ -406,7 +406,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
             </div>
           </div>
           <div className="shrink-0 col-start-2 row-start-1 md:ml-8 self-center md:self-auto">
-            <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-zinc-700 group-hover:text-ps-blue group-hover:translate-x-2 transition-all" />
+            <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-zinc-700 group-hover:text-ps-blue group-hover:translate-x-2 transition-all rtl-flip" />
           </div>
           <p className="md:hidden col-span-2 text-xs text-zinc-500 leading-relaxed">
             {t("settings.log_viewer_desc", "Access real-time debug output from the Payload Manager daemon.")}

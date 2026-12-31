@@ -194,7 +194,7 @@ const AutoloadView = ({
         <div className="flex items-center space-x-4">
           {subView === 'add' && (
             <button onClick={() => setSubView('list')} className="p-2 bg-white/5 rounded-xl border border-white/10 lg:hidden">
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5 rtl-flip" />
             </button>
           )}
           <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
@@ -259,7 +259,7 @@ const AutoloadView = ({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <ArrowRight className={cn(
-                        "w-5 h-5 transition-all shrink-0",
+                        "w-5 h-5 transition-all shrink-0 rtl-flip",
                         isBlocked
                           ? "text-zinc-800"
                           : "text-zinc-500 group-hover:text-ps-blue group-hover:translate-x-1"
@@ -283,7 +283,7 @@ const AutoloadView = ({
                     {t("autoload.add_delay_btn", "Add Delay")}
                   </span>
                 </div>
-                <ArrowRight className="w-5 h-5 text-zinc-500 group-hover:text-ps-blue group-hover:translate-x-1 transition-all shrink-0" />
+                <ArrowRight className="w-5 h-5 text-zinc-500 group-hover:text-ps-blue group-hover:translate-x-1 transition-all shrink-0 rtl-flip" />
               </button>
             </div>
           </div>

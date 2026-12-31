@@ -1,0 +1,182 @@
+/*
+ * Right-to-left layout support for Arabic and Persian.
+ * The document direction is synchronized with the active i18next locale.
+ * Rules are scoped to html[dir="rtl"] (not just the main dashboard shell) so
+ * AutoloadOverlay, the offline screen, modals, and standalone views mirror too.
+ */
+html[dir="rtl"], html[dir="rtl"] body {
+  direction: rtl;
+  text-align: start;
+}
+
+/* Cursive Arabic/Persian scripts break glyph joining with non-zero tracking. */
+html[dir="rtl"] h1,
+html[dir="rtl"] h2,
+html[dir="rtl"] h3,
+html[dir="rtl"] h4,
+html[dir="rtl"] .label-caps,
+html[dir="rtl"] [class*="tracking-"] {
+  letter-spacing: 0 !important;
+}
+
+/* Text alignment mirroring. */
+html[dir="rtl"] .text-left { text-align: right !important; }
+html[dir="rtl"] .text-right { text-align: left !important; }
+
+/* Sidebar and directional panel borders. */
+html[dir="rtl"] aside {
+  border-right: 0 !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.05) !important;
+}
+html[dir="rtl"] .glass-panel:not([class~="border"]) {
+  border-right: 0;
+  border-left: 1px solid var(--color-ps-border);
+}
+html[dir="rtl"] [class~="border-l-4"] {
+  border-left-width: 1px;
+  border-right-width: 4px;
+}
+
+/* Tailwind v3 space-x utilities use physical margins. */
+html[dir="rtl"] [class*="space-x-"] > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-x-reverse: 1;
+}
+
+/* Mirror directional margins. */
+html[dir="rtl"] [class~="mr-1"] { margin-right: 0 !important; margin-left: 0.25rem !important; }
+html[dir="rtl"] [class~="mr-2"] { margin-right: 0 !important; margin-left: 0.5rem !important; }
+html[dir="rtl"] [class~="mr-3"] { margin-right: 0 !important; margin-left: 0.75rem !important; }
+html[dir="rtl"] [class~="mr-4"] { margin-right: 0 !important; margin-left: 1rem !important; }
+html[dir="rtl"] [class~="ml-1"] { margin-left: 0 !important; margin-right: 0.25rem !important; }
+html[dir="rtl"] [class~="ml-2"] { margin-left: 0 !important; margin-right: 0.5rem !important; }
+
+/* Mirror directional paddings on cards, scrollbars, and badge offsets. */
+html[dir="rtl"] [class~="pl-4"][class~="pr-3"] {
+  padding-left: 0.75rem !important;
+  padding-right: 1rem !important;
+}
+html[dir="rtl"] [class~="pr-1"] { padding-right: 0 !important; padding-left: 0.25rem !important; }
+html[dir="rtl"] [class~="pr-2"] { padding-right: 0 !important; padding-left: 0.5rem !important; }
+html[dir="rtl"] [class~="pr-7"] { padding-right: 0 !important; padding-left: 1.75rem !important; }
+html[dir="rtl"] [class~="pr-20"] { padding-right: 0 !important; padding-left: 5rem !important; }
+
+/* Mirror directional offsets. */
+html[dir="rtl"] [class~="right-0"] { right: auto !important; left: 0 !important; }
+html[dir="rtl"] [class~="-right-1"] { right: auto !important; left: -0.25rem !important; }
+html[dir="rtl"] [class~="right-3"] { right: auto !important; left: 0.75rem !important; }
+html[dir="rtl"] [class~="right-3.5"] { right: auto !important; left: 0.875rem !important; }
+html[dir="rtl"] [class~="-left-1.5"] { left: auto !important; right: -0.375rem !important; }
+html[dir="rtl"] [data-delay-fill] { left: auto !important; right: 0 !important; }
+
+/* Mirror toggle switches and hover nudges. */
+html[dir="rtl"] .translate-x-1 { --tw-translate-x: -0.25rem !important; }
+html[dir="rtl"] .translate-x-6 { --tw-translate-x: -1.5rem !important; }
+html[dir="rtl"] .translate-x-7 { --tw-translate-x: -1.75rem !important; }
+html[dir="rtl"] .group:hover [class~="group-hover:translate-x-1"] { --tw-translate-x: -0.25rem !important; }
+html[dir="rtl"] .group:hover [class~="group-hover:translate-x-2"] { --tw-translate-x: -0.5rem !important; }
+html[dir="rtl"] .group:hover [class~="group-hover:-translate-x-1"] { --tw-translate-x: 0.25rem !important; }
+
+/* Mirror directional icons while preserving Tailwind transform variables. */
+html[dir="rtl"] .rtl-flip {
+  --tw-scale-x: -1;
+  transform: translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0))
+    rotate(var(--tw-rotate, 0))
+    skewX(var(--tw-skew-x, 0))
+    skewY(var(--tw-skew-y, 0))
+    scaleX(var(--tw-scale-x, 1))
+    scaleY(var(--tw-scale-y, 1));
+}
+
+/* Marquee overlay in PayloadName starts at the right edge and scrolls right. */
+html[dir="rtl"] [data-marquee-text] {
+  left: auto;
+  right: 0;
+  text-align: right;
+}
+html[dir="rtl"] button:hover [data-marquee-text].animate-marquee,
+html[dir="rtl"] button:focus [data-marquee-text].animate-marquee,
+html[dir="rtl"] .group:hover [data-marquee-text].animate-marquee,
+html[dir="rtl"] .group:focus-within [data-marquee-text].animate-marquee {
+  animation-name: marquee-alternate-rtl;
+}
+@keyframes marquee-alternate-rtl {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--scroll-amount, 0px)); }
+}
+
+@media (min-width: 640px) {
+  html[dir="rtl"] [class~="sm:text-left"] { text-align: right !important; }
+  html[dir="rtl"] [class~="sm:pr-8"] { padding-right: 0 !important; padding-left: 2rem !important; }
+  html[dir="rtl"] [class~="sm:pr-24"] { padding-right: 0 !important; padding-left: 6rem !important; }
+  html[dir="rtl"] [class~="sm:right-3.5"] { right: auto !important; left: 0.875rem !important; }
+  html[dir="rtl"] [class~="sm:right-4"] { right: auto !important; left: 1rem !important; }
+}
+
+@media (min-width: 768px) {
+  html[dir="rtl"] [class~="md:text-left"] { text-align: right !important; }
+  html[dir="rtl"] [class~="md:ml-8"] {
+    margin-left: 0 !important;
+    margin-right: 2rem !important;
+  }
+  html[dir="rtl"] [class~="md:translate-x-10"] { --tw-translate-x: -2.5rem !important; }
+  /* Mobile toasts intentionally span left-4 right-4; only flip on md+. */
+  html[dir="rtl"] [data-toast-container] {
+    right: auto !important;
+    left: 2rem !important;
+  }
+}
+
+/* Markdown and documentation content. */
+html[dir="rtl"] .markdown-body { text-align: start; }
+html[dir="rtl"] .markdown-body ul,
+html[dir="rtl"] .markdown-body ol {
+  padding-right: 1.75rem !important;
+  padding-left: 0 !important;
+}
+html[dir="rtl"] .markdown-body li > ul,
+html[dir="rtl"] .markdown-body li > ol {
+  padding-right: 1.25rem !important;
+  padding-left: 0 !important;
+}
+html[dir="rtl"] .markdown-body blockquote {
+  border-left: 0;
+  border-right: 4px solid var(--color-ps-blue);
+  border-radius: 0.75rem 0 0 0.75rem;
+}
+html[dir="rtl"] .markdown-body th:not([align]) { text-align: right; }
+
+/* Preserve LTR order for technical values, paths, URLs, logs, and code. */
+html[dir="rtl"] code,
+html[dir="rtl"] pre,
+html[dir="rtl"] kbd,
+html[dir="rtl"] samp,
+html[dir="rtl"] .font-mono,
+html[dir="rtl"] [dir="ltr"] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html[dir="rtl"] pre,
+html[dir="rtl"] input[type="url"],
+html[dir="rtl"] input[type="email"],
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] [data-ltr-block] {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+html[dir="rtl"] .rtl-bidi-start {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: right;
+}
+
+/* Restore physical utilities inside explicit LTR islands (e.g. LogViewer). */
+html[dir="rtl"] [dir="ltr"] .text-left { text-align: left !important; }
+html[dir="rtl"] [dir="ltr"] .text-right { text-align: right !important; }
+html[dir="rtl"] [dir="ltr"] [class*="space-x-"] > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-x-reverse: 0;
+}
+html[dir="rtl"] [dir="ltr"] [class~="pr-2"] {
+  padding-right: 0.5rem !important;
+  padding-left: 0 !important;
+}

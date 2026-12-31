@@ -166,7 +166,7 @@ const PayloadDetailPanel = ({
           onClick={onClose}
           className="flex items-center space-x-2.5 text-zinc-400 hover:text-white transition-colors bg-white/5 hover:bg-white/10 px-4 py-2 rounded-xl border border-white/5 hover:border-white/10"
         >
-          <ArrowLeft className="w-5 h-5" />
+          <ArrowLeft className="w-5 h-5 rtl-flip" />
           <span className="font-bold text-sm uppercase tracking-wider">
             {t("storage_hub.back_to_repository", "Back to Repository")}
           </span>
@@ -450,7 +450,7 @@ const PayloadDetailPanel = ({
           <p>
             {t("payload_detail.external_link_confirm", "Are you sure you want to open this external link?")}
           </p>
-          <div className="p-3 bg-black/40 rounded-xl border border-white/5 font-mono text-xs text-zinc-400 break-all select-all">
+          <div data-ltr-block dir="ltr" className="p-3 bg-black/40 rounded-xl border border-white/5 font-mono text-xs text-zinc-400 break-all select-all">
             {linkModalUrl}
           </div>
         </div>
