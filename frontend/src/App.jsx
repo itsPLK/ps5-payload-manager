@@ -58,7 +58,7 @@ function App() {
   const [items, setItems] = useState([])
   const [selfUpdate, setSelfUpdate] = useState(null)
   const [usbPayloads, setUsbPayloads] = useState([])
-  const [uploadConflictModal, setUploadConflictModal] = useState({ show: false, file: null, folderName: '' })
+  const [uploadConflictModal, setUploadConflictModal] = useState({ show: false, file: null, url: '', fileName: '', folderName: '' })
   const [conflictPrompt, setConflictPrompt] = useState(null)
   const [externalLinkUrl, setExternalLinkUrl] = useState(null)
   const [installingPayloadId, setInstallingPayloadId] = useState(null)
@@ -480,6 +480,8 @@ function App() {
         setUploadConflictModal({
           show: true,
           file,
+          url: '',
+          fileName: file.name,
           folderName: data.key || data.folder_name || file.name,
         })
       } else {
@@ -490,8 +492,67 @@ function App() {
     }
   }
 
+  const handleDownloadUrl = async (rawUrl) => {
+    let url
+    let fileName
+    try {
+      url = new URL(rawUrl)
+      const host = url.hostname.toLowerCase()
+      const hosts = ['github.com', 'raw.githubusercontent.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']
+      if (url.protocol !== 'https:' || url.username || url.password || url.port || !hosts.includes(host)) {
+        throw new Error('Unsupported URL')
+      }
+      fileName = decodeURIComponent(url.pathname.split('/').pop() || '')
+      const ext = fileName.split('.').pop().toLowerCase()
+      if (!fileName || fileName.includes('/') || fileName.includes('\\') || fileName.includes('..') || (ext !== 'elf' && ext !== 'bin')) {
+        throw new Error('Unsupported file')
+      }
+    } catch {
+      addToast(t("app.toasts.invalid_download_url", "Enter a direct HTTPS GitHub link to an .elf or .bin file."), "error")
+      return
+    }
+
+    try {
+      const check = await apiFetch(`/manage:check?filename=${encodeURIComponent(fileName)}`)
+      if (!check.ok) throw new Error('Could not check installed payloads')
+      const data = await check.json()
+      if (data?.existing || data?.file_exists || data?.folder_exists) {
+        setUploadConflictModal({
+          show: true,
+          file: null,
+          url: url.toString(),
+          fileName,
+          folderName: data.key || data.folder_name || fileName,
+        })
+      } else {
+        performUrlDownload(url.toString(), fileName, 'new')
+      }
+    } catch (error) {
+      addToast(error.message || t("app.toasts.download_failed", "Download failed"), "error")
+    }
+  }
+
+  const performUrlDownload = async (url, fileName, mode = 'new') => {
+    setUploadConflictModal({ show: false, file: null, url: '', fileName: '', folderName: '' })
+    setDownloadModal({ show: true, name: fileName, progress: 20 })
+    try {
+      const endpoint = `/manage:download_url?url=${encodeURIComponent(url)}&mode=${encodeURIComponent(mode)}`
+      const res = await mutationFetch(endpoint)
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || `${t("app.toasts.download_failed", "Download and install failed")} (${res.status})`)
+      }
+      setDownloadModal((prev) => ({ ...prev, progress: 100 }))
+      addToast(t("app.toasts.payload_url_installed", "{{fileName}} downloaded and installed", { fileName }))
+      await refreshPayloads()
+    } catch (error) {
+      addToast(error.message || t("app.toasts.download_failed", "Download and install failed"), "error")
+    }
+    setTimeout(() => setDownloadModal({ show: false }), 800)
+  }
+
   const performUpload = async (file, mode = 'new') => {
-    setUploadConflictModal({ show: false, file: null, folderName: '' })
+    setUploadConflictModal({ show: false, file: null, url: '', fileName: '', folderName: '' })
     setDownloadModal({ show: true, name: file.name, progress: 20 })
     try {
       const res = await mutationFetch(
@@ -510,6 +571,14 @@ function App() {
       addToast(e.message || t("app.toasts.upload_failed", "Upload failed"), "error")
     }
     setTimeout(() => setDownloadModal({ show: false }), 800)
+  }
+
+  const resolveImportConflict = (mode) => {
+    if (uploadConflictModal.url) {
+      performUrlDownload(uploadConflictModal.url, uploadConflictModal.fileName, mode)
+    } else if (uploadConflictModal.file) {
+      performUpload(uploadConflictModal.file, mode)
+    }
   }
 
   const handleInstall = async (p, sourceId, repoUrl, options = {}) => {
@@ -744,27 +813,27 @@ function App() {
 
       <Modal
         show={uploadConflictModal.show}
-        title={t("app.modals.overwrite.title", "Upload Payload")}
-        onClose={() => setUploadConflictModal({ show: false, file: null, folderName: '' })}
+        title={t("app.modals.import_conflict.title", "Install Payload")}
+        onClose={() => setUploadConflictModal({ show: false, file: null, url: '', fileName: '', folderName: '' })}
         footer={
           <div className="flex flex-col sm:flex-row w-full gap-3">
             <button
               type="button"
-              onClick={() => setUploadConflictModal({ show: false, file: null, folderName: '' })}
+              onClick={() => setUploadConflictModal({ show: false, file: null, url: '', fileName: '', folderName: '' })}
               className="flex-1 py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-white font-bold uppercase text-sm transition-all"
             >
               {t("app.buttons.cancel", "Cancel")}
             </button>
             <button
               type="button"
-              onClick={() => performUpload(uploadConflictModal.file, 'replace')}
+              onClick={() => resolveImportConflict('replace')}
               className="flex-1 py-3 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black uppercase text-sm transition-all shadow-lg"
             >
               {t("storage_hub.conflict_replace", "Replace")}
             </button>
             <button
               type="button"
-              onClick={() => performUpload(uploadConflictModal.file, 'keep_both')}
+              onClick={() => resolveImportConflict('keep_both')}
               className="flex-1 py-3 px-4 rounded-xl bg-ps-blue hover:bg-ps-blue/80 text-white font-black uppercase text-sm transition-all shadow-lg"
             >
               {t("storage_hub.conflict_keep_both", "Keep both")}
@@ -1065,6 +1134,7 @@ function App() {
               onInstall={handleInstall}
               onDelete={handleDelete}
               onUpload={handleUpload}
+              onDownloadUrl={handleDownloadUrl}
               onImportFromUsb={handleImportFromUsb}
               config={config}
               ip={ip}

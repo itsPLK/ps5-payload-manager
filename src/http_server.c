@@ -79,7 +79,7 @@ static int is_mutation_route(const char *url) {
     if (api != NOT_API) return api >= 0 && api_routes[api].post;
     const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SHUTDOWN,
         ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_REPO_REFRESH,
-        ROUTE_REPO_INSTALL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
+        ROUTE_REPO_INSTALL, ROUTE_DOWNLOAD_URL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
         ROUTE_SOURCES_REMOVE, ROUTE_REPO_CACHE_CLEAR, ROUTE_USB_MOVE_PERFORM, ROUTE_PROCESS_KILL };
     for (size_t i = 0; i < sizeof(routes)/sizeof(routes[0]); i++)
         if (!strcmp(url, routes[i])) return 1;
@@ -230,6 +230,69 @@ static int is_safe_filename(const char *name) {
     if (!name || name[0] == '\0') return 0;
     if (strstr(name, "/") || strstr(name, "..")) return 0;
     return 1;
+}
+
+static int github_download_url_valid(const char *url) {
+    if (!url || strncasecmp(url, "https://", 8) || strlen(url) >= 2048) return 0;
+    for (const unsigned char *p = (const unsigned char *)url; *p; p++)
+        if (*p <= 0x20 || *p == 0x7f || *p == '\\') return 0;
+    const char *host = url + 8;
+    const char *end = strpbrk(host, "/?#");
+    if (!end || *end != '/' || end == host || (size_t)(end - host) >= 256 || memchr(host, '@', (size_t)(end - host))) return 0;
+
+    char hostname[256];
+    size_t length = (size_t)(end - host);
+    memcpy(hostname, host, length);
+    hostname[length] = '\0';
+    char *port = strchr(hostname, ':');
+    if (port) {
+        if (strcmp(port, ":443")) return 0;
+        *port = '\0';
+    }
+    for (char *p = hostname; *p; p++) *p = (char)tolower((unsigned char)*p);
+    return !strcmp(hostname, "github.com") || !strcmp(hostname, "raw.githubusercontent.com") ||
+           !strcmp(hostname, "release-assets.githubusercontent.com") ||
+           !strcmp(hostname, "objects.githubusercontent.com");
+}
+
+static int github_download_filename(const char *url, char *out, size_t out_size) {
+    const char *path = url ? strstr(url, "://") : NULL;
+    if (!path) return -1;
+    path = strchr(path + 3, '/');
+    if (!path) return -1;
+    const char *end = strpbrk(path, "?#");
+    if (!end) end = path + strlen(path);
+    const char *leaf = path + 1;
+    for (const char *p = leaf; p < end; p++) if (*p == '/') leaf = p + 1;
+    if (leaf >= end) return -1;
+
+    size_t pos = 0;
+    for (const char *p = leaf; p < end; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '%') {
+            if (end - p < 3 || !isxdigit((unsigned char)p[1]) || !isxdigit((unsigned char)p[2])) return -1;
+            int hi = isdigit((unsigned char)p[1]) ? p[1] - '0' : tolower((unsigned char)p[1]) - 'a' + 10;
+            int lo = isdigit((unsigned char)p[2]) ? p[2] - '0' : tolower((unsigned char)p[2]) - 'a' + 10;
+            c = (unsigned char)((hi << 4) | lo);
+            p += 2;
+        }
+        if (!c || c == '/' || c == '\\' || c < 0x20 || pos + 1 >= out_size) return -1;
+        out[pos++] = (char)c;
+    }
+    out[pos] = '\0';
+    if (!is_safe_filename(out) || out[0] == '.' || pos >= 122) return -1;
+    const char *extension = strrchr(out, '.');
+    return extension && (!strcasecmp(extension, ".elf") || !strcasecmp(extension, ".bin")) ? 0 : -1;
+}
+
+static int downloaded_elf_valid(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return 0;
+    unsigned char magic[4];
+    int valid = fread(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F';
+    fclose(file);
+    return valid;
 }
 
 static void url_decode_in_place(char *str) {
@@ -657,6 +720,54 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
     if (api >= 0)
         return handle_payload_api(conn, api);
+
+    if (strcmp(url, ROUTE_DOWNLOAD_URL) == 0) {
+        const char *download_url = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "url");
+        const char *mode = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "mode");
+        char filename[256];
+        if (!github_download_url_valid(download_url) ||
+            github_download_filename(download_url, filename, sizeof(filename)) != 0 ||
+            !slot_mode_valid(mode))
+            return send_request_error(conn, MHD_HTTP_BAD_REQUEST,
+                                      "Use a direct HTTPS GitHub link to an .elf or .bin file");
+
+        char temp_path[512];
+        int n = snprintf(temp_path, sizeof(temp_path), "%s/.download-XXXXXX", PAYLOADS_STORAGE_DIR);
+        if (n < 0 || (size_t)n >= sizeof(temp_path))
+            return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Could not prepare download");
+        int fd = mkstemp(temp_path);
+        if (fd < 0)
+            return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Could not prepare download");
+        if (close(fd) != 0) {
+            remove(temp_path);
+            return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, "Could not prepare download");
+        }
+
+        if (download_to_file_with_url_policy(download_url, temp_path, HTTP_UPLOAD_BODY_LIMIT,
+                                             github_download_url_valid) != 0) {
+            remove(temp_path);
+            return send_request_error(conn, MHD_HTTP_BAD_GATEWAY, "GitHub download failed");
+        }
+        const char *extension = strrchr(filename, '.');
+        if (extension && !strcasecmp(extension, ".elf") && !downloaded_elf_valid(temp_path)) {
+            remove(temp_path);
+            return send_request_error(conn, MHD_HTTP_BAD_REQUEST,
+                                      "The downloaded file is not a valid ELF file");
+        }
+
+        char message[256] = "";
+        char slot[128];
+        if (payload_mgr_import_to_storage_mode(filename, temp_path, mode,
+                                               "github_url", NULL,
+                                               message, sizeof(message), slot, sizeof(slot)) != 0) {
+            remove(temp_path);
+            return send_request_error(conn, MHD_HTTP_CONFLICT, "Could not install downloaded payload");
+        }
+        struct MHD_Response *download_resp = create_buffer_response(
+            strlen(MSG_OK), (void *)MSG_OK, MHD_RESPMEM_PERSISTENT);
+        add_response_header(download_resp, "Content-Type", "text/plain");
+        return send_response(conn, MHD_HTTP_OK, download_resp);
+    }
 
     /* ── USB routes ────────────────────────────────────────── */
     if (strcmp(url, ROUTE_USB_MOVE_CHECK) == 0) {

@@ -13,6 +13,7 @@
 ## Features
 - **Web-Based Interface**: A modern dashboard to manage payloads from your PC, phone, or the PS5 itself.
 - **Import Payloads**: Easily add new payloads from a USB drive or download them from the cloud repository.
+- **Install from GitHub URL**: Paste a direct HTTPS link to an `.elf` or `.bin` file in the web interface to download it to the manager.
 - **Automated Startup**: Set up a list of payloads to load automatically whenever you start the manager.
 - **Home Screen Shortcut**: Installs a dedicated "Payload Manager" app icon to your PS5 home screen for quick access.
 - **Favorites and Process Management**: Keep favorite payloads at hand, inspect active processes, and terminate eligible processes.

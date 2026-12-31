@@ -19,6 +19,7 @@ const StorageHub = ({
   onInstall,
   onDelete,
   onUpload,
+  onDownloadUrl,
   onImportFromUsb,
   config,
   ip,
@@ -45,6 +46,8 @@ const StorageHub = ({
   const [sortMode, setSortMode] = useState(() => {
     return localStorage.getItem('repoSortMode') || 'name'
   })
+  const [downloadUrlOpen, setDownloadUrlOpen] = useState(false)
+  const [downloadUrl, setDownloadUrl] = useState('')
 
   const [localConflictPrompt, setLocalConflictPrompt] = useState(null)
   const conflictPrompt = externalConflictPrompt !== undefined ? externalConflictPrompt : localConflictPrompt
@@ -76,6 +79,15 @@ const StorageHub = ({
   const handleSortChange = (mode) => {
     setSortMode(mode)
     localStorage.setItem('repoSortMode', mode)
+  }
+
+  const submitDownloadUrl = (event) => {
+    event.preventDefault()
+    const url = downloadUrl.trim()
+    if (!url) return
+    setDownloadUrlOpen(false)
+    setDownloadUrl('')
+    onDownloadUrl?.(url)
   }
 
   useEffect(() => {
@@ -490,6 +502,16 @@ const StorageHub = ({
             <RefreshCw className={cn("w-6 h-6", loading && "animate-spin text-ps-blue")} />
           </button>
 
+          <button
+            type="button"
+            onClick={() => setDownloadUrlOpen(true)}
+            className="p-3 rounded-full transition-colors flex items-center justify-center bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
+            title={t("storage_hub.download_url_btn", "Install from URL")}
+            aria-label={t("storage_hub.download_url_btn", "Install from URL")}
+          >
+            <CloudDownload className="w-6 h-6" />
+          </button>
+
           {!isPS5 && (
             <label
               className="p-3 rounded-full transition-colors flex items-center justify-center bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
@@ -812,6 +834,50 @@ const StorageHub = ({
           </div>
         </div>
       )}
+
+      <Modal
+        show={downloadUrlOpen}
+        title={t("storage_hub.download_url_title", "Install Payload from URL")}
+        onClose={() => setDownloadUrlOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDownloadUrlOpen(false)}
+              className="flex-1 px-5 py-4 rounded-2xl bg-white/5 hover:bg-white/10 text-white font-bold transition-all uppercase tracking-tight"
+            >
+              {t("app.buttons.cancel", "Cancel")}
+            </button>
+            <button
+              type="submit"
+              form="download-payload-url-form"
+              disabled={!downloadUrl.trim()}
+              className="flex-1 px-5 py-4 rounded-2xl bg-ps-blue hover:bg-ps-blue/80 text-white font-bold transition-all uppercase tracking-tight disabled:opacity-50"
+            >
+              {t("storage_hub.download_url_submit", "Download and Install")}
+            </button>
+          </>
+        }
+      >
+        <form id="download-payload-url-form" onSubmit={submitDownloadUrl} className="space-y-4">
+          <p className="text-base md:text-lg text-zinc-400">
+            {t("storage_hub.download_url_desc", "Paste a direct HTTPS GitHub link to an .elf or .bin file. The PS5 downloads it and adds it to Payload Manager.")}
+          </p>
+          <label htmlFor="download-payload-url" className="block text-sm font-bold uppercase tracking-wide text-zinc-300">
+            {t("storage_hub.download_url_label", "GitHub file URL")}
+          </label>
+          <input
+            id="download-payload-url"
+            type="url"
+            value={downloadUrl}
+            onChange={(event) => setDownloadUrl(event.target.value)}
+            placeholder={t("storage_hub.download_url_placeholder", "https://github.com/.../payload.elf")}
+            autoComplete="off"
+            required
+            className="w-full rounded-xl border border-white/10 bg-black/40 px-4 py-4 text-base text-white placeholder:text-zinc-600 outline-none focus:border-ps-blue"
+          />
+        </form>
+      </Modal>
     </div>
   )
 }

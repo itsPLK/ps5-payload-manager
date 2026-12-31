@@ -36,13 +36,16 @@ static size_t write_data(void *ptr, size_t size, size_t nmemb, void *context) {
     return written;
 }
 
-int download_to_file_limited(const char *url, const char *out_path, size_t limit) {
+int download_to_file_with_url_policy(const char *url, const char *out_path, size_t limit,
+                                    int (*url_allowed)(const char *)) {
     if (!url || !out_path || !limit ||
-        (strncasecmp(url, "https://", 8) && strncasecmp(url, "http://", 7))) return -1;
+        (strncasecmp(url, "https://", 8) && strncasecmp(url, "http://", 7)) ||
+        (url_allowed && !url_allowed(url))) return -1;
     FILE *fp = fopen(out_path, "wb");
     if (!fp) return -1;
     CURL *curl = curl_easy_init();
     CURLcode res = CURLE_FAILED_INIT;
+    char *redirect = NULL;
     DownloadOutput output = { fp, 0, limit };
     if (curl) {
 #define SET_OPTION(option, value) do { res = curl_easy_setopt(curl, option, value); if (res != CURLE_OK) goto finished; } while (0)
@@ -57,7 +60,7 @@ int download_to_file_limited(const char *url, const char *out_path, size_t limit
         SET_OPTION(CURLOPT_CAINFO_BLOB, &blob);
         SET_OPTION(CURLOPT_SSL_VERIFYPEER, 1L);
         SET_OPTION(CURLOPT_SSL_VERIFYHOST, 2L);
-        SET_OPTION(CURLOPT_FOLLOWLOCATION, 1L);
+        SET_OPTION(CURLOPT_FOLLOWLOCATION, url_allowed ? 0L : 1L);
         SET_OPTION(CURLOPT_MAXREDIRS, 5L);
         SET_OPTION(CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)limit);
 #if LIBCURL_VERSION_NUM >= 0x075500
@@ -67,21 +70,47 @@ int download_to_file_limited(const char *url, const char *out_path, size_t limit
         SET_OPTION(CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
         SET_OPTION(CURLOPT_REDIR_PROTOCOLS, strncasecmp(url, "https://", 8) ? (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS) : (long)CURLPROTO_HTTPS);
 #endif
-        res = curl_easy_perform(curl);
-        long status = 0;
-        if (res == CURLE_OK && (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK || status != 200))
-            res = CURLE_HTTP_RETURNED_ERROR;
+        for (int hop = 0; ; hop++) {
+            res = curl_easy_perform(curl);
+            if (res != CURLE_OK) break;
+            long status = 0;
+            res = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+            if (res != CURLE_OK || status == 200) break;
+            char *next = NULL;
+            if (!url_allowed || hop >= 5 || status < 300 || status >= 400 ||
+                curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &next) != CURLE_OK ||
+                !next || !url_allowed(next)) {
+                res = CURLE_HTTP_RETURNED_ERROR;
+                break;
+            }
+            char *copy = strdup(next);
+            if (!copy) { res = CURLE_OUT_OF_MEMORY; break; }
+            free(redirect);
+            redirect = copy;
+            if (fflush(fp) || ftruncate(fileno(fp), 0) || fseek(fp, 0, SEEK_SET)) {
+                res = CURLE_WRITE_ERROR;
+                break;
+            }
+            output.bytes = 0;
+            SET_OPTION(CURLOPT_URL, redirect);
+        }
 finished:
-        if (res != CURLE_OK) pldmgr_log("[PLDMGR] Verified download failed: %s (%s)\n", url, curl_easy_strerror(res));
+        if (res != CURLE_OK) pldmgr_log("[PLDMGR] Verified download failed: %s (%s)\n",
+                                       url_allowed ? "GitHub payload" : url, curl_easy_strerror(res));
         curl_easy_cleanup(curl);
 #undef SET_OPTION
     }
+    free(redirect);
     int failed = res != CURLE_OK || ferror(fp);
     if (fflush(fp)) failed = 1;
     if (!failed && fsync(fileno(fp))) failed = 1;
     if (fclose(fp)) failed = 1;
     if (failed) { remove(out_path); return -1; }
     return 0;
+}
+
+int download_to_file_limited(const char *url, const char *out_path, size_t limit) {
+    return download_to_file_with_url_policy(url, out_path, limit, NULL);
 }
 
 int download_to_file(const char *url, const char *out_path) {
