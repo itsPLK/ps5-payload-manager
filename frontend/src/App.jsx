@@ -512,42 +512,69 @@ function App() {
     setTimeout(() => setDownloadModal({ show: false }), 800)
   }
 
-  const handleInstall = async (p, sourceId, repoUrl, options = {}) => {
-    performInstall(p, sourceId, repoUrl, options)
+  const handleInstall = async (payload, sourceId, repoUrl, options = {}) => {
+    performInstall(payload, sourceId, repoUrl, options)
   }
 
-  const performInstall = async (p, sourceId, repoUrl, options = {}) => {
+  const performInstall = async (payload, sourceId, repoUrl, options = {}) => {
     setConfirmModal({ show: false })
-    const displayName = p.name || p.filename
-    const payloadId = p.id || slug(p.name || p.filename)
+
+    const payloadName = payload.name || payload.filename
+    const displayName = payload.requestedVersion
+      ? `${payloadName} ${payload.requestedVersion}`
+      : payloadName
+    const payloadId = payload.id || slug(payloadName)
+
     setInstallingPayloadId(payloadId)
     setDownloadModal({ show: true, name: displayName, progress: 10 })
+
     try {
-      setDownloadModal((prev) => ({ ...prev, progress: 30 }))
+      setDownloadModal((previous) => ({ ...previous, progress: 30 }))
+
       let url = `/repository_install?id=${encodeURIComponent(payloadId)}`
-      if (repoUrl) url += `&source_url=${encodeURIComponent(repoUrl)}`
-      if (options.mode) url += `&mode=${encodeURIComponent(options.mode)}`
-      if (options.replaceSlot) url += `&replace_slot=${encodeURIComponent(options.replaceSlot)}`
 
-      const res = await mutationFetch(url)
-      setDownloadModal((prev) => ({ ...prev, progress: 80 }))
+      if (repoUrl) {
+        url += `&source_url=${encodeURIComponent(repoUrl)}`
+      }
 
-      const data = await res.json().catch(() => null)
-      if (res.ok && data?.ok) {
-        setDownloadModal((prev) => ({ ...prev, progress: 100 }))
+      if (payload.requestedVersion) {
+        url += `&version=${encodeURIComponent(payload.requestedVersion)}`
+      }
+
+      if (options.mode) {
+        url += `&mode=${encodeURIComponent(options.mode)}`
+      }
+
+      if (options.replaceSlot) {
+        url += `&replace_slot=${encodeURIComponent(options.replaceSlot)}`
+      }
+
+      const response = await mutationFetch(url)
+      setDownloadModal((previous) => ({ ...previous, progress: 80 }))
+
+      const data = await response.json().catch(() => null)
+
+      if (response.ok && data?.ok) {
+        setDownloadModal((previous) => ({ ...previous, progress: 100 }))
         addToast(
-          data.self_update ? t("app.toasts.self_update_downloaded", "Update downloaded — applies on next start") : t("app.toasts.payload_installed", "{{fileName}} installed", {
-            fileName: displayName,
-          })
+          data.self_update
+            ? t("app.toasts.self_update_downloaded", "Update downloaded — applies on next start")
+            : t("app.toasts.payload_installed", "{{fileName}} installed", {
+                fileName: displayName,
+              })
         )
+
         await refreshPayloads()
+
         if (data.refreshed) {
           fetchRemote(true)
         }
       } else if (data?.conflict) {
         setDownloadModal({ show: false, name: '', progress: 0 })
+
         const conflict = data.conflict
         const thisRepoName = resolveSourceDisplayName({ source_url: repoUrl }, sources)
+
         setConfirmModal({
           show: true,
           title: t("storage_hub.conflict_title", "Payload Conflict"),
@@ -562,11 +589,12 @@ function App() {
             }
           ),
           onConfirm: () =>
-            performInstall(p, sourceId, repoUrl, {
+            performInstall(payload, sourceId, repoUrl, {
               mode: 'replace',
               replaceSlot: conflict.slot,
             }),
         })
+
         return
       } else {
         throw new Error(data?.message || t("app.toasts.install_failed", "Installation failed"))
@@ -576,6 +604,7 @@ function App() {
     } finally {
       setInstallingPayloadId(null)
     }
+
     setTimeout(() => setDownloadModal({ show: false }), 800)
   }
 

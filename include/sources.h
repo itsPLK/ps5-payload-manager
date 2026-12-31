@@ -34,6 +34,13 @@ int sources_repo_install(const char *source_url, const char *id,
                          const char *mode, const char *replace_slot,
                          char *out_json, size_t out_size);
 
+/* Resolve an exact version from server-side metadata. NULL selects the catalog default. */
+int sources_repo_install_version(const char *source_url, const char *id, const char *version,
+                                 const char *mode, const char *replace_slot,
+                                 char *out_json, size_t out_size);
+
+size_t sources_versions_json(const char *source_url, const char *id, char *buf, size_t size);
+
 /* Why an install failed, for callers that report it (the payload API). */
 enum {
     SOURCES_INSTALL_FAILED = 1,          /* anything else: storage, validation, ... */

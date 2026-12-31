@@ -156,6 +156,15 @@ with tempfile.TemporaryDirectory(prefix='pldmgr-integrity-') as temp:
         repo_retry=build/'repo_retry.o';source_retry=build/'source_retry.o'
         subprocess.run(flags+['-Ddownload_to_file=retry_unused_download','-Ddownload_to_file_limited=retry_unused_download_limited','-c','src/repository.c','-o',str(repo_retry)],cwd=ROOT,check=True)
         subprocess.run(flags+['-c','src/sources.c','-o',str(source_retry)],cwd=ROOT,check=True)
+
+        versions_object = build / 'versions.o'
+        subprocess.run(
+            flags + ['-c', 'src/versions.c', '-o', str(versions_object)],
+            cwd=ROOT,
+            check=True,
+        )
+        objects.append(str(versions_object))
+
         retry_binary=build/'retry_tests'
         retry_objects=[x for x in objects if Path(x).stem not in ['repository','ps5_launcher']]+[str(repo_retry),str(source_retry)]
         subprocess.run(flags+retry_objects+['tests/retry_driver.c','-Wl,--gc-sections','-o',str(retry_binary)],cwd=ROOT,check=True)

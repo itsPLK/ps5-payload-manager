@@ -233,6 +233,8 @@ static int unit_tests(int ownership_only, int oom_only) {
         {"/repository_cache_clear", "POST", 200, {{0}}},
         {"/repository_payloads", "GET", 200, {{0}}},
         {"/repository_refresh", "POST", 200, {{0}}},
+        {"/repository_versions", "GET", 200, {{"id", "test"}}},
+        {"/repository_install", "POST", 200, {{"id", "test"}, {"version", "v1.2"}}},
         {"/repository_install", "POST", 400, {{0}}},
         {"/repository_install", "POST", 200, {{"id", "test"}}},
         {"/repository_install", "POST", 200, {{"filename", "test.elf"}}},

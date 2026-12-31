@@ -28,7 +28,10 @@ with tempfile.TemporaryDirectory(prefix='pldmgr-self-') as temp:
         '-fno-omit-frame-pointer', '-I'+str(build), '-Iinclude',
         '-DPLDMGR_USB_ROOT_FORMAT="'+str(build / 'usb%d')+'"']
     objects = []
-    for name in ['repository', 'sources', 'slot', 'utils', 'json_helpers', 'sha256', 'config', 'payload_mgr', 'ps5_launcher']:
+    for name in [
+        'repository', 'sources', 'versions', 'slot', 'utils', 'json_helpers',
+        'sha256', 'config', 'payload_mgr', 'ps5_launcher',
+    ]:
         extra = []
         if name == 'repository':
             extra = ['-Ddownload_to_file=unused_download', '-Ddownload_to_file_limited=unused_limited_download',
