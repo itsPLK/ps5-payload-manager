@@ -11,10 +11,11 @@ for (const path in modules) {
   resources[language] = { translation: modules[path].default || modules[path] };
 }
 
-const syncDocumentDirection = (language = i18n.resolvedLanguage || i18n.language || 'en-US') => {
+const syncDocumentDirection = (language) => {
   if (typeof document === 'undefined') return;
-  document.documentElement.lang = language;
-  document.documentElement.dir = isRtlLanguage(language) ? 'rtl' : 'ltr';
+  const activeLanguage = i18n.resolvedLanguage || language || i18n.language || 'en-US';
+  document.documentElement.lang = activeLanguage;
+  document.documentElement.dir = isRtlLanguage(activeLanguage) ? 'rtl' : 'ltr';
 };
 
 i18n.on('languageChanged', syncDocumentDirection);

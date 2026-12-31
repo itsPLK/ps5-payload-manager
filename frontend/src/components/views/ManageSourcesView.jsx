@@ -100,7 +100,7 @@ const ManageSourcesView = ({ onBack, ip, addToast, showConfirm }) => {
             onClick={onBack}
             className="p-4 rounded-2xl bg-white/5 hover:bg-white/10 transition-all border border-white/10"
           >
-            <ArrowLeft className="w-7 h-7" />
+            <ArrowLeft className="w-7 h-7 rtl-flip" />
           </button>
           <h2 className="text-4xl font-extrabold text-white tracking-tight">
             {t("manage_sources.ps5_title_1", "Manage")} <span className="text-ps-blue">{t("manage_sources.ps5_title_2", "Sources")}</span>
@@ -131,7 +131,7 @@ const ManageSourcesView = ({ onBack, ip, addToast, showConfirm }) => {
           onClick={onBack}
           className="p-4 rounded-2xl bg-white/5 hover:bg-white/10 transition-all border border-white/10"
         >
-          <ArrowLeft className="w-7 h-7" />
+          <ArrowLeft className="w-7 h-7 rtl-flip" />
         </button>
         <h2 className="text-4xl font-extrabold text-white tracking-tight">
           {t("manage_sources.web_title_1", "Payload")} <span className="text-ps-blue">{t("manage_sources.web_title_2", "Sources")}</span>

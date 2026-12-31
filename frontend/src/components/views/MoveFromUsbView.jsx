@@ -61,7 +61,7 @@ const MoveFromUsbView = ({ path, onBack, onComplete, addToast }) => {
   return (
     <div className="max-w-4xl mx-auto space-y-12 animate-fade-in pb-20">
       <button onClick={onBack} className="flex items-center space-x-3 text-zinc-500 hover:text-white transition-colors group">
-        <ArrowLeft className="w-6 h-6 group-hover:-translate-x-1 transition-transform" />
+        <ArrowLeft className="w-6 h-6 group-hover:-translate-x-1 transition-transform rtl-flip" />
         <span className="font-bold uppercase tracking-widest text-sm">{t("move_usb.back_btn", "Back to Management")}</span>
       </button>
 
@@ -79,7 +79,7 @@ const MoveFromUsbView = ({ path, onBack, onComplete, addToast }) => {
           </div>
           <div className="space-y-1 md:space-y-2 min-w-0 flex-1">
             <p className="label-caps !text-ps-blue">{t("move_usb.source_path_label", "Source Path")}</p>
-            <p className="text-xl md:text-2xl font-black text-white italic tracking-tight truncate w-full">{path}</p>
+            <p dir="ltr" className="text-xl md:text-2xl font-black text-white italic tracking-tight truncate w-full">{path}</p>
           </div>
         </div>
 

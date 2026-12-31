@@ -1,6 +1,6 @@
 // Arabic and Persian use right-to-left page direction.
 export function isRtlLanguage(language) {
-  const primaryLanguage = String(language || '').toLowerCase().split(/[-_]/)[0];
+  const primaryLanguage = String(language || '').trim().toLowerCase().split(/[-_]/)[0];
   return primaryLanguage === 'ar' || primaryLanguage === 'fa';
 }
 

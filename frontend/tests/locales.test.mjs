@@ -5,8 +5,8 @@ import { createInstance } from 'i18next';
 import { fallbackCardinalRule, legacyPluralSupport, LANGUAGE_NAMES, isRtlLanguage } from '../src/utils/localeSupport.js';
 
 test('Persian and Arabic locales use RTL direction', () => {
-  for (const locale of ['fa', 'fa-IR', 'ar', 'ar-SA']) assert.equal(isRtlLanguage(locale), true, locale);
-  for (const locale of ['en-US', 'nl-NL', 'ur-PK']) assert.equal(isRtlLanguage(locale), false, locale);
+  for (const locale of ['fa', 'fa-IR', ' fa-IR ', 'ar', 'ar-SA', 'AR_EG']) assert.equal(isRtlLanguage(locale), true, locale);
+  for (const locale of ['', null, undefined, 'en-US', 'nl-NL', 'ur-PK']) assert.equal(isRtlLanguage(locale), false, String(locale));
 });
 
 const folder = new URL('../src/locales/', import.meta.url);

@@ -33,6 +33,7 @@ const LogViewer = ({ logs }) => {
     <div className="flex-1 min-h-0 flex flex-col relative group h-full bg-black/40">
       <div
         ref={scrollRef}
+        dir="ltr"
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto p-4 md:p-8 font-mono text-sm md:text-base space-y-1.5 custom-scrollbar scroll-smooth overscroll-contain"
       >
