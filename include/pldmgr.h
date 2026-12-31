@@ -9,6 +9,7 @@
 #define ROUTE_INDEX_HTML "/index.html"
 #define ROUTE_LIST_PAYLOADS "/list_payloads"
 #define ROUTE_UPLOAD "/manage:upload"
+#define ROUTE_DOWNLOAD_URL "/manage:download_url"
 #define ROUTE_CHECK "/manage:check"
 #define ROUTE_DELETE "/manage:delete"
 #define ROUTE_LOAD_PAYLOAD "/loadpayload:"

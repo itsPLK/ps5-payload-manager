@@ -24,6 +24,11 @@ static size_t json(char *out, size_t size, const char *value) {
 }
 
 unsigned int test_config_saves, test_source_saves, test_imports;
+int download_to_file_with_url_policy(const char *url, const char *path, size_t limit,
+                                    int (*url_allowed)(const char *)) {
+    (void)url; (void)path; (void)limit; (void)url_allowed;
+    return -1;
+}
 size_t test_post_size;
 
 #ifndef PLDMGR_TEST_REAL_LOGS
