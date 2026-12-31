@@ -8,6 +8,7 @@ import { slug } from '../../utils/versions'
 import { formatSyncTime } from '../../utils/syncTime'
 import PayloadName from '../ui/PayloadName'
 import Modal from '../ui/Modal'
+import ConsoleFiles from './ConsoleFiles'
 import { useRepository } from '../../contexts/RepositoryContext'
 import PayloadCard from '../ui/PayloadCard'
 import PayloadDetailPanel from '../ui/PayloadDetailPanel'
@@ -19,6 +20,7 @@ const StorageHub = ({
   onInstall,
   onDelete,
   onUpload,
+  onConsoleImport,
   onImportFromUsb,
   config,
   ip,
@@ -45,6 +47,7 @@ const StorageHub = ({
   const [sortMode, setSortMode] = useState(() => {
     return localStorage.getItem('repoSortMode') || 'name'
   })
+  const [consoleFilesOpen, setConsoleFilesOpen] = useState(false)
 
   const [localConflictPrompt, setLocalConflictPrompt] = useState(null)
   const conflictPrompt = externalConflictPrompt !== undefined ? externalConflictPrompt : localConflictPrompt
@@ -490,6 +493,18 @@ const StorageHub = ({
             <RefreshCw className={cn("w-6 h-6", loading && "animate-spin text-ps-blue")} />
           </button>
 
+          {window.location.hostname === '127.0.0.1' && (
+            <button
+              type="button"
+              onClick={() => setConsoleFilesOpen(true)}
+              className="p-3 rounded-full transition-colors bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
+              title={t('storage_hub.console_files')}
+              aria-label={t('storage_hub.console_files')}
+            >
+              <HardDrive className="w-6 h-6" />
+            </button>
+          )}
+
           {!isPS5 && (
             <label
               className="p-3 rounded-full transition-colors flex items-center justify-center bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
@@ -812,6 +827,17 @@ const StorageHub = ({
           </div>
         </div>
       )}
+
+      {consoleFilesOpen && (
+        <ConsoleFiles
+          onClose={() => setConsoleFilesOpen(false)}
+          onImport={(path, name) => {
+            setConsoleFilesOpen(false)
+            onConsoleImport(path, name)
+          }}
+        />
+      )}
+
     </div>
   )
 }
