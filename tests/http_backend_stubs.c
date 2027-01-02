@@ -62,6 +62,7 @@ int pldmgr_autoload_get_remaining_seconds(void) { return -1; }
 long long pldmgr_autoload_get_remaining_ms(void) { return -1000; }
 void pldmgr_autoload_reset(void) { test_mutation_calls++; }
 void pldmgr_autoload_abort(void) { test_mutation_calls++; }
+int pldmgr_autoload_choose(AutoloadSide side) { (void)side; test_mutation_calls++; return 0; }
 #endif
 #ifndef PLDMGR_TEST_REAL_LOGS
 int pldmgr_server_is_active(void) { return test_active_calls != 0; }

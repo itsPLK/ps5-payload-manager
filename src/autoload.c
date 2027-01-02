@@ -33,6 +33,7 @@ static pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t state_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t worker_thread;
 static int owned, running, cancel_requested, frontend_ready, home_cancelled;
+static AutoloadSide chosen_side;
 static long long countdown_end, entry_delay_end;
 static AutoloadSnapshot status = {.state=AUTOLOAD_DISABLED, .remaining=-1, .remaining_ms=-1000,.entry_index=-1};
 
@@ -44,8 +45,8 @@ static long long now_ms(void) {
     return (long long)time.tv_sec * 1000 + time.tv_nsec / 1000000;
 }
 const char *pldmgr_autoload_state_name(AutoloadState state) {
-    const char *names[] = {"disabled", "waiting", "countdown", "executing", "done", "aborted", "failed"};
-    return state >= AUTOLOAD_DISABLED && state <= AUTOLOAD_FAILED ? names[state] : "failed";
+    const char *names[] = {"disabled", "waiting", "countdown", "executing", "done", "aborted", "failed", "choosing"};
+    return state >= AUTOLOAD_DISABLED && state <= AUTOLOAD_CHOOSING ? names[state] : "failed";
 }
 void pldmgr_autoload_get_snapshot(AutoloadSnapshot *out) {
     if (!out) return;
@@ -103,9 +104,9 @@ static int wait_until(long long end, int waiting_frontend) {
 }
 /* Parse the exact sequence once. Counters and UI list derive from these entries,
  * not a second pass with different whitespace/delay rules or a newer file. */
-static int read_sequence(SequenceEntry **out, size_t *count, char list[4096]) {
+static int read_sequence(const char *path, SequenceEntry **out, size_t *count, char list[4096]) {
     *out=NULL; *count=0; list[0]=0;
-    int fd=open(AUTOLOAD_CONFIG_PATH,O_RDONLY|O_NONBLOCK);
+    int fd=open(path,O_RDONLY|O_NONBLOCK);
     if (fd<0) return errno==ENOENT ? 1 : -1;
     struct stat info;
     if (fstat(fd,&info) || !S_ISREG(info.st_mode) || info.st_size<0 || info.st_size>MAX_SEQUENCE_TEXT) {
@@ -204,13 +205,41 @@ static void return_home_after_success(const PldmgrConfig *cfg) {
     if (!ps5_browser_running()) { pldmgr_log("[Autoload] Browser is not open; staying put.\n"); return; }
     if (!ps5_return_to_home()) pldmgr_log("[Autoload] Returned to the home screen.\n");
 }
+/* No timeout: nothing launches until the user picks a side or aborts.
+ * remaining stays 0 so the frontend keeps its overlay open and polling. */
+static AutoloadSide wait_for_choice(const PldmgrConfig *cfg) {
+    pthread_mutex_lock(&state_mutex);
+    status.state=AUTOLOAD_CHOOSING;
+    status.remaining=0; status.remaining_ms=0;
+    pthread_mutex_unlock(&state_mutex);
+    pldmgr_log("[Autoload] Waiting for a left/right choice...\n");
+    if (!cfg->auto_browser_open) {
+        char ip[64];
+        if (pldmgr_get_local_ip(ip,sizeof(ip))!=0) strcpy(ip,"0.0.0.0");
+        pldmgr_notify("Open Payload Manager to choose\nwhat to autoload\nhttp://%s:%d",ip,MENU_PORT);
+    }
+    pthread_mutex_lock(&state_mutex);
+    while (!cancel_requested && chosen_side==AUTOLOAD_SIDE_NONE) pthread_cond_wait(&state_cond,&state_mutex);
+    AutoloadSide side=cancel_requested ? AUTOLOAD_SIDE_NONE : chosen_side;
+    pthread_mutex_unlock(&state_mutex);
+    return side;
+}
 static void *autoload_worker(void *argument) {
     (void)argument;
     SequenceEntry *entries=NULL; size_t count=0;
     char list[4096]={0};
     PldmgrConfig cfg; config_read(&cfg);
     if (!cfg.autoload_enabled) { finish(AUTOLOAD_DISABLED); return NULL; }
-    int parsed=read_sequence(&entries,&count,list);
+    const char *sequence_path=AUTOLOAD_CONFIG_PATH;
+    if (cfg.autoload_choice) {
+        AutoloadSide side=wait_for_choice(&cfg);
+        if (side==AUTOLOAD_SIDE_NONE) goto aborted;
+        if (side==AUTOLOAD_SIDE_RIGHT) sequence_path=AUTOLOAD_RIGHT_CONFIG_PATH;
+        pldmgr_log("[Autoload] %s sequence chosen.\n",side==AUTOLOAD_SIDE_RIGHT ? "Right" : "Left");
+        cfg.autoload_delay=0; /* The choice replaces the countdown. */
+    }
+    int parsed=read_sequence(sequence_path,&entries,&count,list);
+    if (parsed>0 && cfg.autoload_choice) parsed=0; /* A side never configured is an empty sequence. */
     if (parsed) {
         if (parsed<0) pldmgr_log("[Autoload] Invalid or unreadable sequence; no payloads launched.\n");
         finish(parsed>0 ? AUTOLOAD_DISABLED : AUTOLOAD_FAILED); return NULL;
@@ -224,7 +253,7 @@ static void *autoload_worker(void *argument) {
     status.remaining=cfg.autoload_delay;
     status.remaining_ms=(long long)cfg.autoload_delay*1000;
     pthread_mutex_unlock(&state_mutex);
-    if (cfg.auto_browser_open) {
+    if (cfg.auto_browser_open && !cfg.autoload_choice) {
         pldmgr_log("[Autoload] Browser Mode: Waiting for frontend connection...\n");
         if (wait_until(now_ms()+PLDMGR_FRONTEND_WAIT_MS,1)) goto aborted;
     }
@@ -337,7 +366,7 @@ int pldmgr_autoload_start(void) {
     if (owned) { pthread_mutex_unlock(&lifecycle_mutex); return 0; }
     pthread_mutex_lock(&state_mutex);
     status=(AutoloadSnapshot){.state=AUTOLOAD_WAITING,.remaining=-1,.remaining_ms=-1000,.entry_index=-1};
-    cancel_requested=0; frontend_ready=0; home_cancelled=0; countdown_end=0; entry_delay_end=0; running=1;
+    cancel_requested=0; frontend_ready=0; home_cancelled=0; chosen_side=AUTOLOAD_SIDE_NONE; countdown_end=0; entry_delay_end=0; running=1;
     int result=pthread_create(&worker_thread,NULL,autoload_worker,NULL);
     if (result) { running=0;status.state=AUTOLOAD_FAILED; }
     else owned=1;
@@ -350,6 +379,14 @@ void pldmgr_autoload_abort(void) {
     pthread_mutex_lock(&state_mutex);
     if (running) { cancel_requested=1; pthread_cond_broadcast(&state_cond); }
     pthread_mutex_unlock(&state_mutex);
+}
+int pldmgr_autoload_choose(AutoloadSide side) {
+    if (side!=AUTOLOAD_SIDE_LEFT && side!=AUTOLOAD_SIDE_RIGHT) return -1;
+    pthread_mutex_lock(&state_mutex);
+    int accepted=running && status.state==AUTOLOAD_CHOOSING && !cancel_requested && chosen_side==AUTOLOAD_SIDE_NONE;
+    if (accepted) { chosen_side=side; pthread_cond_broadcast(&state_cond); }
+    pthread_mutex_unlock(&state_mutex);
+    return accepted ? 0 : -1;
 }
 void pldmgr_autoload_stop(void) {
     pthread_mutex_lock(&lifecycle_mutex);
@@ -373,7 +410,9 @@ void pldmgr_autoload_reset(void) {
     pthread_mutex_unlock(&state_mutex);
 }
 int pldmgr_autoload_update_config_entry(const char *old_key,const char *new_key) {
-    int result=config_update_list_entry(AUTOLOAD_CONFIG_PATH,old_key,new_key);
+    int left=config_update_list_entry(AUTOLOAD_CONFIG_PATH,old_key,new_key);
+    int right=config_update_list_entry(AUTOLOAD_RIGHT_CONFIG_PATH,old_key,new_key);
+    int result=left || right ? -1 : 0;
     if (result) pldmgr_log("[Autoload] Failed to update entry: %s\n",old_key ? old_key : "");
     return result;
 }

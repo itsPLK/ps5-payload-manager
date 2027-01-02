@@ -49,6 +49,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
   const autoInstall = config.AUTO_INSTALL_APP !== false
   const autoloadReturn = config.AUTOLOAD_RETURN_TO_DASHBOARD === true
   const autoloadReturnHome = config.AUTOLOAD_RETURN_HOME === true
+  const autoloadChoice = config.AUTOLOAD_CHOICE === true
   const autoloadDelay = config.AUTOLOAD_DELAY ?? 5
   const multiSources = config.MULTI_SOURCES_ENABLED === true
   // On unless the user turned it off (older configs have no value yet).
@@ -272,7 +273,29 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
             </button>
           </SettingRow>
 
-          <div className="flex flex-col justify-between p-8 bg-white/[0.03] rounded-3xl border border-white/10 space-y-8 h-full">
+          <SettingRow
+            title={t("settings.autoload_choice_title", "Left / Right Autoload")}
+            description={t("settings.autoload_choice_desc", "Replace the autoload timer with a choice: left for GameOS, right for Linux. Each side has its own sequence in the Autoload tab, and nothing loads until you choose.")}
+          >
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoloadChoice}
+              aria-label={t("settings.autoload_choice_title", "Left / Right Autoload")}
+              onClick={() => onSaveConfig({ AUTOLOAD_CHOICE: !autoloadChoice })}
+              className={cn(
+                "w-14 h-7 md:w-20 md:h-10 rounded-full transition-all relative p-1 md:p-1.5",
+                autoloadChoice ? "bg-ps-blue" : "bg-white/10"
+              )}
+            >
+              <div className={cn(
+                "w-5 h-5 md:w-7 md:h-7 bg-white rounded-full transition-all",
+                autoloadChoice ? "translate-x-7 md:translate-x-10" : "translate-x-0"
+              )} />
+            </button>
+          </SettingRow>
+
+          {!autoloadChoice && <div className="flex flex-col justify-between p-8 bg-white/[0.03] rounded-3xl border border-white/10 space-y-8 h-full">
             <div className="flex justify-between items-center">
               <div className="space-y-1">
                 <p className="font-bold text-white uppercase text-lg tracking-tight">{t("settings.autoload_delay_title", "Autoload Delay")}</p>
@@ -297,7 +320,7 @@ const SettingsView = ({ config, onSaveConfig, setShowLogs, onNavigate, onClearCa
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
       </section>
 

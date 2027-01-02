@@ -261,5 +261,13 @@
   "settings.autoload_return_title": "Otomatik Yükleme Sonrası Dönüş",
   "settings.autoload_return_desc": "Tüm payloadlar başarıyla yüklendikten 3 saniye sonra otomatik olarak panele dön.",
   "settings.autoload_home_title": "Otomatik Yükleme Sonrası Ana Ekran",
-  "settings.autoload_home_desc": "Tüm payloadlar başarıyla yüklendikten 3 saniye sonra PS5 ana ekranına git ve tarayıcıyı kapat. Yalnızca tarayıcıyı Payload Manager açtıysa geçerlidir."
+  "settings.autoload_home_desc": "Tüm payloadlar başarıyla yüklendikten 3 saniye sonra PS5 ana ekranına git ve tarayıcıyı kapat. Yalnızca tarayıcıyı Payload Manager açtıysa geçerlidir.",
+  "settings.autoload_choice_title": "Sol / Sağ Otomatik Yükleme",
+  "settings.autoload_choice_desc": "Otomatik yükleme zamanlayıcısını bir seçimle değiştirir: GameOS için sol, Linux için sağ. Her tarafın otomatik yükleme sekmesinde kendi sırası vardır ve siz seçene kadar hiçbir şey yüklenmez.",
+  "autoload.side_left": "Sol",
+  "autoload.side_right": "Sağ",
+  "autoload.adding_to": "Eklenen taraf: {{side}}",
+  "autoload_overlay.choose_title": "Ne Yükleneceğini Seçin",
+  "autoload_overlay.choose_hint": "Sola veya sağa, ardından X'e basın.",
+  "autoload_overlay.choose_failed": "Sıra başlatılamadı. Tekrar deneyin."
 }

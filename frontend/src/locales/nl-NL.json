@@ -261,5 +261,13 @@
   "settings.autoload_return_title": "Terugkeren na autoload",
   "settings.autoload_return_desc": "Keer automatisch terug naar het dashboard 3 seconden nadat alle payloads met succes zijn geladen.",
   "settings.autoload_home_title": "Naar startscherm na autoload",
-  "settings.autoload_home_desc": "Ga 3 seconden nadat alle payloads met succes zijn geladen naar het PS5-startscherm en sluit de browser. Geldt alleen als Payload Manager de browser zelf heeft geopend."
+  "settings.autoload_home_desc": "Ga 3 seconden nadat alle payloads met succes zijn geladen naar het PS5-startscherm en sluit de browser. Geldt alleen als Payload Manager de browser zelf heeft geopend.",
+  "settings.autoload_choice_title": "Automatisch laden links / rechts",
+  "settings.autoload_choice_desc": "Vervangt de wachttijd voor automatisch laden door een keuze: links voor GameOS, rechts voor Linux. Elke kant heeft een eigen laadreeks op het tabblad voor automatisch laden en er wordt niets geladen totdat je kiest.",
+  "autoload.side_left": "Links",
+  "autoload.side_right": "Rechts",
+  "autoload.adding_to": "Toevoegen aan: {{side}}",
+  "autoload_overlay.choose_title": "Kies wat je wilt laden",
+  "autoload_overlay.choose_hint": "Druk op links of rechts en daarna op X.",
+  "autoload_overlay.choose_failed": "De laadreeks kon niet worden gestart. Probeer het opnieuw."
 }

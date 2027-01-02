@@ -37,6 +37,8 @@
 
 #define RESPONSE_BUFFER_SIZE 4194304
 #define SMALL_RESPONSE_BUFFER_SIZE 65536
+/* Three fully escaped 4095-byte lists (two sequences and favorites). */
+#define CONFIG_RESPONSE_BUFFER_SIZE 98304
 #define SOURCES_RESPONSE_BUFFER_SIZE 524288
 #define LOG_RESPONSE_BUFFER_SIZE (MAX_LOG_LINES * (6 * MAX_LOG_LINE_LEN + 4) + 32)
 
@@ -78,7 +80,7 @@ static int is_mutation_route(const char *url) {
     int api = api_route(url);
     if (api != NOT_API) return api >= 0 && api_routes[api].post;
     const char *routes[] = { ROUTE_UPLOAD, ROUTE_DELETE, ROUTE_SHUTDOWN,
-        ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_REPO_REFRESH,
+        ROUTE_SET_CONFIG, ROUTE_ABORT, ROUTE_AUTOLOAD_CLEAR, ROUTE_AUTOLOAD_CHOOSE, ROUTE_REPO_REFRESH,
         ROUTE_REPO_INSTALL, ROUTE_SOURCES_SET, ROUTE_SOURCES_ADD,
         ROUTE_SOURCES_REMOVE, ROUTE_REPO_CACHE_CLEAR, ROUTE_USB_MOVE_PERFORM, ROUTE_PROCESS_KILL };
     for (size_t i = 0; i < sizeof(routes)/sizeof(routes[0]); i++)
@@ -409,11 +411,11 @@ static enum MHD_Result finish_request_error(struct MHD_Connection *conn,
 
 /* Build complete CSV entries within the output limit, including lines that
  * span read chunks. Excess input is reported rather than silently truncated. */
-static int read_autoload_list(char *out, size_t size, int include_delays) {
+static int read_autoload_list(const char *path, char *out, size_t size, int include_delays) {
     if (!size)
         return -1;
     out[0] = '\0';
-    FILE *file = fopen(AUTOLOAD_CONFIG_PATH, "r");
+    FILE *file = fopen(path, "r");
     if (!file)
         return errno == ENOENT ? 0 : -1;
     size_t pos = 0;
@@ -1088,6 +1090,15 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         resp = create_buffer_response(strlen(msg), (void *)msg,
                                                MHD_RESPMEM_PERSISTENT);
         add_response_header(resp, "Content-Type", "text/plain");
+    } else if (strcmp(url, ROUTE_AUTOLOAD_CHOOSE) == 0) {
+        const char *side = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "side");
+        int right = side && !strcmp(side, "right");
+        if (!right && (!side || strcmp(side, "left")))
+            return send_request_error(conn, MHD_HTTP_BAD_REQUEST, "side must be left or right");
+        if (pldmgr_autoload_choose(right ? AUTOLOAD_SIDE_RIGHT : AUTOLOAD_SIDE_LEFT))
+            return send_request_error(conn, MHD_HTTP_CONFLICT, "No autoload choice is pending");
+        resp = create_buffer_response(strlen(MSG_OK), (void *)MSG_OK, MHD_RESPMEM_PERSISTENT);
+        add_response_header(resp, "Content-Type", "text/plain");
     } else if (strcmp(url, ROUTE_ABORT) == 0) {
         pldmgr_autoload_abort();
         const char *msg = "Autoload sequence aborted.\n";
@@ -1098,13 +1109,15 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         PldmgrConfig cfg;
         config_read(&cfg);
 
-        char list_buf[4096];
-        if (read_autoload_list(list_buf, sizeof(list_buf), 1) != 0)
+        char list_buf[4096], right_buf[4096];
+        if (read_autoload_list(AUTOLOAD_CONFIG_PATH, list_buf, sizeof(list_buf), 1) != 0 ||
+            read_autoload_list(AUTOLOAD_RIGHT_CONFIG_PATH, right_buf, sizeof(right_buf), 1) != 0)
             return send_request_error(conn, MHD_HTTP_INTERNAL_SERVER_ERROR,
                                       "Autoload list is unreadable or exceeds the size limit");
 
-        char list_escaped[6 * 4096];
+        char list_escaped[6 * 4096], right_escaped[6 * 4096];
         pldmgr_json_escape(list_buf, list_escaped, sizeof(list_escaped));
+        pldmgr_json_escape(right_buf, right_escaped, sizeof(right_escaped));
 
         int fav_exists = 0;
         char fav_buf[4096] = {0};
@@ -1114,15 +1127,16 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         pldmgr_json_escape(fav_buf, fav_escaped, sizeof(fav_escaped));
 
         char *resp_buf;
-        if (!alloc_response_buffer_small(&resp_buf))
+        if (!alloc_response_buffer_sized(&resp_buf, CONFIG_RESPONSE_BUFFER_SIZE))
             return send_out_of_memory(conn);
-        json_format(resp_buf, SMALL_RESPONSE_BUFFER_SIZE,
-                 "{\"AUTOLOAD_ENABLED\":%s,\"AUTOLOAD_LIST\":\"%s\",\"LAST_"
+        json_format(resp_buf, CONFIG_RESPONSE_BUFFER_SIZE,
+                 "{\"AUTOLOAD_ENABLED\":%s,\"AUTOLOAD_LIST\":\"%s\",\"AUTOLOAD_CHOICE\":%s,\"AUTOLOAD_LIST_RIGHT\":\"%s\",\"LAST_"
                  "REPOSITORY_UPDATE\":%ld,"
                  "\"AUTO_BROWSER_OPEN\":%s,\"AUTOLOAD_DELAY\":%d,\"KILL_DISC_PLAYER_ON_STARTUP\":%s,"
                  "\"SCAN_USB_PAYLOADS\":%s,\"AUTO_INSTALL_APP\":%s,"
                  "\"AUTOLOAD_RETURN_TO_DASHBOARD\":%s,\"AUTOLOAD_RETURN_HOME\":%s,\"SHOW_DASHBOARD_ICONS\":%s,\"MULTI_SOURCES_ENABLED\":%s,\"PAYLOAD_API_ENABLED\":%s,\"FAVORITES\":\"%s\",\"FAVORITES_INITIALIZED\":%s}",
-                 cfg.autoload_enabled ? "true" : "false", list_escaped, cfg.last_repository_update,
+                 cfg.autoload_enabled ? "true" : "false", list_escaped,
+                 cfg.autoload_choice ? "true" : "false", right_escaped, cfg.last_repository_update,
                  cfg.auto_browser_open ? "true" : "false", cfg.autoload_delay,
                  cfg.kill_disc_player ? "true" : "false",
                  cfg.scan_usb_payloads ? "true" : "false",

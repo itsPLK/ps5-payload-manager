@@ -269,5 +269,13 @@
   "settings.autoload_return_title": "العودة بعد التحميل التلقائي",
   "settings.autoload_return_desc": "العودة تلقائيًا إلى لوحة التحكم بعد 3 ثوانٍ من تحميل جميع الحمولات بنجاح.",
   "settings.autoload_home_title": "الشاشة الرئيسية بعد التحميل التلقائي",
-  "settings.autoload_home_desc": "الانتقال إلى الشاشة الرئيسية لجهاز PS5 بعد 3 ثوانٍ من تحميل جميع الحمولات بنجاح، مع إغلاق المتصفح. يعمل فقط عندما يكون Payload Manager هو من فتح المتصفح."
+  "settings.autoload_home_desc": "الانتقال إلى الشاشة الرئيسية لجهاز PS5 بعد 3 ثوانٍ من تحميل جميع الحمولات بنجاح، مع إغلاق المتصفح. يعمل فقط عندما يكون Payload Manager هو من فتح المتصفح.",
+  "settings.autoload_choice_title": "التحميل التلقائي يسار / يمين",
+  "settings.autoload_choice_desc": "يستبدل مؤقت التحميل التلقائي باختيار: اليسار لـ GameOS واليمين لـ Linux. لكل جانب ترتيبه الخاص في تبويب التحميل التلقائي، ولن يتم تحميل أي شيء حتى تختار.",
+  "autoload.side_left": "يسار",
+  "autoload.side_right": "يمين",
+  "autoload.adding_to": "الإضافة إلى: {{side}}",
+  "autoload_overlay.choose_title": "اختر ما تريد تحميله",
+  "autoload_overlay.choose_hint": "اضغط يسار أو يمين ثم X.",
+  "autoload_overlay.choose_failed": "تعذر بدء الترتيب. حاول مرة أخرى."
 }

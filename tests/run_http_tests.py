@@ -212,7 +212,7 @@ def security_tests(port, storage, legacy=False):
         print("Previous implementation reproduced foreign GET/POST side effects and wildcard preflight")
         return
 
-    routes = ["/abort", "/autoload_clear", "/process_kill?pid=123", "/repository_refresh",
+    routes = ["/abort", "/autoload_clear", "/autoload_choose?side=left", "/process_kill?pid=123", "/repository_refresh",
               "/repository_cache_clear", "/repository_install?id=test", "/sources_add?url=http://example.invalid",
               "/sources_remove?index=1", "/usb_move_perform?path=/mnt/usb0/test.elf",
               "/manage:delete?slot=local/test", "/loadpayload:missing.elf",
@@ -553,6 +553,13 @@ def autoload_network_tests(binary, storage):
         assert snapshot["entry_index"] == -1 and snapshot["entry_duration_ms"] == 0 and snapshot["entry_remaining_ms"] == 0
         request("POST","/autoload_clear",marked)
         assert state_is("countdown"), "reset erased active countdown"
+        for side, expected in [("left", 409), ("right", 409), ("up", 400), ("", 400)]:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                connection.request("POST", f"/autoload_choose?side={side}", headers=marked)
+                assert connection.getresponse().status == expected, side
+            finally: connection.close()
+        assert state_is("countdown"), "a choice without a pending prompt changed the sequence"
         request("POST","/abort",marked)
         eventually(lambda: state_is("aborted"), "abort did not stop countdown")
         assert request()["remaining"] == -1

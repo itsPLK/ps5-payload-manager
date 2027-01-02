@@ -21,6 +21,7 @@
 #define ROUTE_ABORT "/abort"
 #define ROUTE_AUTOLOAD_STATUS "/autoload_status"
 #define ROUTE_AUTOLOAD_CLEAR "/autoload_clear"
+#define ROUTE_AUTOLOAD_CHOOSE "/autoload_choose"
 #define ROUTE_REPO_ICONS "/repository_icons"
 #define ROUTE_REPO_CACHE_CLEAR "/repository_cache_clear"
 #define ROUTE_REPO_LIST "/repository_payloads"
@@ -41,6 +42,8 @@
 
 #define MENU_VERSION "0.6.7"
 #define AUTOLOAD_CONFIG_PATH "/data/pldmgr/autoload.txt"
+/* Right-hand sequence of the left/right choice; the left one is autoload.txt. */
+#define AUTOLOAD_RIGHT_CONFIG_PATH "/data/pldmgr/autoload_right.txt"
 #define FAVORITES_CONFIG_PATH "/data/pldmgr/favorites.txt"
 #define PLDMGR_CONFIG_PATH "/data/pldmgr/pldmgr_config.txt"
 #define REPOSITORY_CACHE_PATH "/data/pldmgr/repository_cache.json"

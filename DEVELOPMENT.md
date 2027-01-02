@@ -168,6 +168,12 @@ status retains that running sequence if the file is edited. Processed counts and
 per-entry outcomes distinguish success/failure/skip. Anonymous/foreign status
 reads remain passive; an authorized read explicitly signals frontend readiness.
 
+With `AUTOLOAD_CHOICE` on, the worker stays in `choosing` with no timeout until
+`/autoload_choose` picks `autoload.txt` (left) or `autoload_right.txt` (right),
+or the run is aborted. The chosen file is read at that moment and starts without
+a countdown. The first answer wins; later ones get 409.
+`MOCK_AUTOLOAD_CHOICE=1 npm run dev:mock` shows the prompt.
+
 Loader connects time out after five seconds, and full transfers after thirty;
 nonblocking/poll loops handle partial sends and cooperative cancellation. A
 cancel cannot undo a payload already executed or bytes already sent. The actual
@@ -323,7 +329,7 @@ normally uses **5173** with its same-origin proxy.
 | Request class | Method and behavior |
 | --- | --- |
 | Read APIs | GET: `/list_payloads`, `/get_config`, `/processes_list`, `/history_list`, `/repository_payloads`, `/repository_icons?source=<source-id>`, `/sources_list`, `/autoload_status`, `/log`, `/events`, `/version`, `/getip`, `/manage:check`, `/usb_move_check`. Ordinary repository reads may refresh their cache. Anonymous/foreign autoload status reads do not signal frontend readiness. |
-| Explicit mutations | POST: `/manage:upload`, `/manage:delete`, `/loadpayload:<slot-or-path>`, `/set_config`, `/abort`, `/autoload_clear`, `/repository_refresh`, `/repository_cache_clear`, `/repository_install`, `/sources_set`, `/sources_add`, `/sources_remove`, `/usb_move_perform`, `/process_kill`, `/shutdown`. GET does not perform these actions. |
+| Explicit mutations | POST: `/manage:upload`, `/manage:delete`, `/loadpayload:<slot-or-path>`, `/set_config`, `/abort`, `/autoload_clear`, `/autoload_choose?side=left\|right`, `/repository_refresh`, `/repository_cache_clear`, `/repository_install`, `/sources_set`, `/sources_add`, `/sources_remove`, `/usb_move_perform`, `/process_kill`, `/shutdown`. GET does not perform these actions. |
 | Preflight | OPTIONS is validated against the requesting origin, route/method and supported headers. Foreign origins do not gain mutation access. |
 | Removed updater compatibility | GET `/update_check` returns `{"status":"none"}`. It does not check, download or apply updates. |
 
@@ -343,7 +349,7 @@ separate feature work. Do not bypass rejected HTTPS certificate checks or add
 wildcard CORS to native mutations as a workaround.
 
 Configuration and lists live in `/data/pldmgr/`: `pldmgr_config.txt`,
-`autoload.txt`, `favorites.txt`, `sources.json` and repository caches. Managed
+`autoload.txt`, `autoload_right.txt`, `favorites.txt`, `sources.json` and repository caches. Managed
 payloads use `/data/pldmgr/payloads/repo/` and `/data/pldmgr/payloads/local/` slots.
 USB libraries include `/mnt/usb0/pldmgr` through `/mnt/usb7/pldmgr`; optional root
 USB scanning adds `.elf`/`.bin` files on those drives. Launches require supported

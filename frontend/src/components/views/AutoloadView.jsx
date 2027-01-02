@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import PayloadName from '../ui/PayloadName'
 import PayloadIcon from '../ui/PayloadIcon'
 import Modal from '../ui/Modal'
+import { AUTOLOAD_SIDES } from '../../utils/autoloadSides'
 import { createAutoloadEditorSession } from '../../utils/autoloadEditorSession'
 import { useRepository } from '../../contexts/RepositoryContext'
 import { isOfficialSource } from '../../utils/payloadStatus'
@@ -29,8 +30,15 @@ const AutoloadView = ({
   const setShowDelayModal = setDelayModalProp || setLocalDelayModal
   const [customDelay, setCustomDelay] = useState('')
   const [session] = useState(createAutoloadEditorSession)
-  const { initialized: isInitialized, enabled, list: autoloadList, error: saveError } =
+  const { initialized: isInitialized, enabled, list: leftList, listRight, error: saveError } =
     useSyncExternalStore(session.subscribe, session.getSnapshot)
+  // With the left/right choice on there are two sequences; additions go to the
+  // selected one. Otherwise only the original (left) sequence is shown.
+  const choice = config?.AUTOLOAD_CHOICE === true && listRight !== null
+  const [selectedSide, setSelectedSide] = useState('left')
+  const activeSide = choice ? selectedSide : 'left'
+  const autoloadList = activeSide === 'right' ? listRight : leftList
+  const sideLabels = { left: t("autoload.side_left", "Left"), right: t("autoload.side_right", "Right") }
 
   useEffect(() => { session.setSave(onSaveConfig) }, [session, onSaveConfig])
   useEffect(() => { session.initialize(config) }, [session, config])
@@ -156,29 +164,32 @@ const AutoloadView = ({
 
   const handleToggle = val => session.edit({ enabled: val })
 
+  const listKey = side => side === 'right' ? 'listRight' : 'list'
+  const editList = (side, update) => session.edit(state => ({ [listKey(side)]: update(state[listKey(side)]) }))
+
   const addPayload = (slotKey) => {
-    const latest = session.getSnapshot().list
+    const latest = session.getSnapshot()[listKey(activeSide)]
     if (slotKey.toLowerCase().includes('kstuff') && latest.some(x => x.toLowerCase().includes('kstuff'))) {
       onToast(t("autoload.conflict_kstuff", "Conflict: Multiple KStuff payloads detected."), 'error')
       return
     }
-    session.edit(state => ({ list: [...state.list, slotKey] }))
+    editList(activeSide, list => [...list, slotKey])
     setSubView('list')
   }
   const addDelay = (ms) => {
-    session.edit(state => ({ list: [...state.list, `!${ms}`] }))
+    editList(activeSide, list => [...list, `!${ms}`])
     setShowDelayModal(false)
     setSubView('list')
   }
-  const removePayload = index => session.edit(state => ({ list: state.list.filter((_, i) => i !== index) }))
-  const move = (index, direction) => session.edit(state => {
-    const list = [...state.list], target = index + direction
-    if (index < 0 || index >= list.length || target < 0 || target >= list.length) return {}
+  const removePayload = (side, index) => editList(side, list => list.filter((_, i) => i !== index))
+  const move = (side, index, direction) => editList(side, current => {
+    const list = [...current], target = index + direction
+    if (index < 0 || index >= list.length || target < 0 || target >= list.length) return current
     ;[list[index], list[target]] = [list[target], list[index]]
-    return { list }
+    return list
   })
-  const moveUp = index => move(index, -1)
-  const moveDown = index => move(index, 1)
+  const moveUp = (side, index) => move(side, index, -1)
+  const moveDown = (side, index) => move(side, index, 1)
   const saveNotice = saveError && (
     <div role="alert" className="p-3 text-red-400 flex items-center gap-4">
       <span>{t("app.toasts.save_failed", "Save failed")}</span>
@@ -193,7 +204,7 @@ const AutoloadView = ({
       <div className="flex items-center justify-between shrink-0 h-11 mb-4">
         <div className="flex items-center space-x-4">
           {subView === 'add' && (
-            <button onClick={() => setSubView('list')} className="p-2 bg-white/5 rounded-xl border border-white/10 lg:hidden">
+            <button onClick={() => setSubView('list')} className={cn("p-2 bg-white/5 rounded-xl border border-white/10", choice ? "xl:hidden" : "lg:hidden")}>
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
@@ -201,6 +212,11 @@ const AutoloadView = ({
             {t("autoload.available_title", "Available Payloads")}
           </h2>
         </div>
+        {choice && (
+          <span className="text-sm font-bold text-ps-blue text-right">
+            {t("autoload.adding_to", "Adding to: {{side}}", { side: sideLabels[activeSide] })}
+          </span>
+        )}
       </div>
       <div className="glass-panel p-4 md:p-5 rounded-ps-3xl border-white/10 flex-1 overflow-hidden flex flex-col min-h-0">
         <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar min-h-0 pb-2">
@@ -292,24 +308,49 @@ const AutoloadView = ({
     </div>
   )
 
-  const renderSequence = () => (
-    <div className="flex flex-col h-full min-h-0">
+  const disableButton = (
+    <button
+      onClick={() => handleToggle(false)}
+      className="px-3.5 py-1.5 rounded-xl font-black uppercase italic tracking-wider bg-red-600/10 text-red-500 border border-red-500/30 hover:bg-red-600 hover:text-white transition-all shadow-lg text-xs shrink-0"
+    >
+      {t("autoload.disable_btn", "Disable Autoload")}
+    </button>
+  )
+
+  const renderSequence = (side = 'left') => {
+    const sequence = side === 'right' ? listRight : leftList
+    return (
+    <div key={side} data-autoload-side={side} className="flex flex-col h-full min-h-0 min-w-0">
       <div className="flex items-center justify-between shrink-0 h-11 mb-4">
-        <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
-          {t("autoload.sequence_title_1", "Autoload")} <span className="text-ps-blue">{t("autoload.sequence_title_2", "Sequence")}</span>
-        </h2>
-        <button
-          onClick={() => handleToggle(false)}
-          className="px-3.5 py-1.5 rounded-xl font-black uppercase italic tracking-wider bg-red-600/10 text-red-500 border border-red-500/30 hover:bg-red-600 hover:text-white transition-all shadow-lg text-xs shrink-0"
-        >
-          {t("autoload.disable_btn", "Disable Autoload")}
-        </button>
+        {choice ? (
+          <button
+            type="button"
+            aria-pressed={activeSide === side}
+            onClick={() => setSelectedSide(side)}
+            className={cn(
+              "flex-1 min-w-0 h-full px-4 rounded-xl border text-left text-lg md:text-xl font-extrabold truncate transition-all",
+              activeSide === side ? "bg-ps-blue/20 border-ps-blue text-white" : "bg-white/5 border-white/10 text-zinc-400 hover:text-white"
+            )}
+          >
+            {sideLabels[side]} <span className="text-ps-blue">{AUTOLOAD_SIDES[side]}</span>
+          </button>
+        ) : (
+          <>
+            <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
+              {t("autoload.sequence_title_1", "Autoload")} <span className="text-ps-blue">{t("autoload.sequence_title_2", "Sequence")}</span>
+            </h2>
+            {disableButton}
+          </>
+        )}
       </div>
 
-      <div className="glass-panel p-4 md:p-5 rounded-ps-3xl border-white/10 flex-1 overflow-hidden flex flex-col min-h-0">
+      <div className={cn(
+        "glass-panel p-4 md:p-5 rounded-ps-3xl flex-1 overflow-hidden flex flex-col min-h-0",
+        choice && activeSide === side ? "border-ps-blue/50" : "border-white/10"
+      )}>
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 min-h-0 pb-2">
           <div className="grid grid-cols-1 gap-2.5">
-            {autoloadList.map((p, i) => {
+            {sequence.map((p, i) => {
               const meta = resolveCardMeta(p)
               return (
                 <div
@@ -366,7 +407,7 @@ const AutoloadView = ({
                       <button
                         onClick={(e) => {
                           e.stopPropagation()
-                          moveUp(i)
+                          moveUp(side, i)
                         }}
                         disabled={i === 0}
                         title={t("autoload.move_up", "Move Up")}
@@ -377,9 +418,9 @@ const AutoloadView = ({
                       <button
                         onClick={(e) => {
                           e.stopPropagation()
-                          moveDown(i)
+                          moveDown(side, i)
                         }}
-                        disabled={i === autoloadList.length - 1}
+                        disabled={i === sequence.length - 1}
                         title={t("autoload.move_down", "Move Down")}
                         className="p-1.5 bg-white/5 hover:bg-ps-blue focus:bg-ps-blue hover:text-white focus:text-white text-zinc-400 rounded-lg border border-white/5 hover:border-ps-blue focus:border-ps-blue transition-all disabled:opacity-20 disabled:pointer-events-none"
                       >
@@ -388,7 +429,7 @@ const AutoloadView = ({
                       <button
                         onClick={(e) => {
                           e.stopPropagation()
-                          removePayload(i)
+                          removePayload(side, i)
                         }}
                         title={t("autoload.remove", "Remove")}
                         className="p-1.5 bg-white/5 hover:bg-red-600 focus:bg-red-600 hover:text-white focus:text-white text-zinc-400 hover:border-red-500 focus:border-red-500 rounded-lg border border-white/5 transition-all"
@@ -402,16 +443,16 @@ const AutoloadView = ({
               )
             })}
           </div>
-          {autoloadList.length === 0 && (
+          {sequence.length === 0 && (
             <div className="flex-1 flex flex-col items-center justify-center opacity-10 italic py-20">
               <RefreshCw className="w-16 h-16 mb-4" />
               <p className="text-2xl font-bold">{t("autoload.sequence_empty", "Sequence Empty")}</p>
             </div>
           )}
 
-          <div className={cn("pt-4 mt-2", isPS5 ? "hidden" : "lg:hidden")}>
+          <div className={cn("pt-4 mt-2", isPS5 ? "hidden" : choice ? "xl:hidden" : "lg:hidden")}>
             <button
-              onClick={() => setSubView('add')}
+              onClick={() => { setSelectedSide(side); setSubView('add') }}
               className="w-full flex items-center justify-center space-x-4 p-6 bg-ps-blue/10 hover:bg-ps-blue text-ps-blue hover:text-white rounded-2xl border border-dashed border-ps-blue/30 hover:border-ps-blue transition-all group shadow-lg"
             >
               <Activity className="w-6 h-6" />
@@ -421,7 +462,8 @@ const AutoloadView = ({
         </div>
       </div>
     </div>
-  )
+    )
+  }
 
   if (!isInitialized) {
     return (
@@ -464,18 +506,27 @@ const AutoloadView = ({
     <div className="h-full flex flex-col min-h-0">
       {saveNotice}
       <div className="flex-1 flex flex-col min-h-0">
-        <div className={cn(
-          "gap-8 h-full min-h-0",
-          isPS5 ? "grid grid-cols-2" : "hidden lg:grid lg:grid-cols-2"
+        {choice && <div className="flex justify-end shrink-0 mb-4">{disableButton}</div>}
+        <div dir="ltr" className={cn(
+          "flex-1 min-h-0",
+          choice ? "gap-5" : "gap-8",
+          isPS5 ? (choice ? "grid grid-cols-3" : "grid grid-cols-2")
+            : choice ? "hidden xl:grid xl:grid-cols-3" : "hidden lg:grid lg:grid-cols-2"
         )}>
           {renderAvailable()}
-          {renderSequence()}
+          {renderSequence('left')}
+          {choice && renderSequence('right')}
         </div>
         <div className={cn(
-          "h-full flex flex-col min-h-0",
-          isPS5 ? "hidden" : "lg:hidden"
+          "flex-1 flex flex-col min-h-0",
+          isPS5 ? "hidden" : choice ? "xl:hidden" : "lg:hidden"
         )}>
-          {subView === 'list' ? renderSequence() : renderAvailable()}
+          {subView !== 'list' ? renderAvailable() : choice ? (
+            <div className="space-y-8 overflow-y-auto custom-scrollbar">
+              {renderSequence('left')}
+              {renderSequence('right')}
+            </div>
+          ) : renderSequence('left')}
         </div>
       </div>
 

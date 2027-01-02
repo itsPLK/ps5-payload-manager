@@ -25,6 +25,7 @@ import { useRepository } from './contexts/RepositoryContext'
 
 // Utilities
 import { cn, isPS5, isSystemPayload, parsePayloadName, formatSourceTag } from './utils/helpers'
+import { autoloadPhase } from './utils/autoloadProgress'
 import { slug } from './utils/versions'
 import { resolveSourceDisplayName, isOfficialSource } from './utils/payloadStatus'
 
@@ -44,6 +45,7 @@ import AutoloadView from './components/views/AutoloadView'
 import SettingsView from './components/views/SettingsView'
 import DonateView from './components/views/DonateView'
 import AutoloadOverlay from './components/views/AutoloadOverlay'
+import AutoloadChoiceOverlay from './components/views/AutoloadChoiceOverlay'
 import MoveFromUsbView from './components/views/MoveFromUsbView'
 import LogViewer from './components/views/LogViewer'
 import ManageSourcesView from './components/views/ManageSourcesView'
@@ -414,6 +416,10 @@ function App() {
     addToast(t("app.toasts.sequence_aborted", "Sequence Aborted"), "error")
   }
 
+  const handleChoose = useCallback(async side => {
+    try { return (await mutationFetch(`/autoload_choose?side=${side}`)).ok } catch { return false }
+  }, [])
+
   const handleFinish = useCallback(async () => {
     await mutationFetch('/autoload_clear').catch(() => { })
     setAutoloadStatus(null)
@@ -698,6 +704,10 @@ function App() {
   // The overlay is only dismissed when handleFinish() calls /autoload_clear,
   // which resets remaining to -1 on the backend.
   const isAutoloadActive = autoloadStatus && Number.isFinite(autoloadStatus.remaining) && autoloadStatus.remaining >= 0;
+
+  if (isAutoloadActive && autoloadPhase(autoloadStatus) === 'choosing') {
+    return <AutoloadChoiceOverlay config={config} items={items} onChoose={handleChoose} onCancel={handleAbort} />;
+  }
 
   if (isAutoloadActive) {
     return <AutoloadOverlay autoReturn={config.AUTOLOAD_RETURN_TO_DASHBOARD === true && !(isPS5 && config.AUTOLOAD_RETURN_HOME === true)} status={autoloadStatus} items={items} itemsLoading={loadingPayloads} onCancel={handleAbort} onFinish={handleFinish} isPS5={isPS5} />;

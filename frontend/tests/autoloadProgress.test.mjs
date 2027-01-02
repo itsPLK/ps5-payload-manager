@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { autoloadPhase, autoloadItemProgress, autoloadDisplay, autoloadSequenceItems, autoloadDelayDisplay } from '../src/utils/autoloadProgress.js'
 
 test('autoload phases distinguish waiting, execution delays, done and aborted', () => {
-  for (const state of ['waiting', 'countdown', 'executing', 'done', 'aborted', 'failed', 'disabled']) {
+  for (const state of ['waiting', 'countdown', 'executing', 'done', 'aborted', 'failed', 'disabled', 'choosing']) {
     assert.equal(autoloadPhase({ state, remaining: 0, current: '' }), state)
   }
   assert.equal(autoloadPhase({ remaining: 0, current: 'DONE' }), 'done')

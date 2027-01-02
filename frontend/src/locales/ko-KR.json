@@ -259,5 +259,13 @@
   "settings.autoload_return_title": "자동 로딩 후 돌아가기",
   "settings.autoload_return_desc": "모든 페이로드가 성공적으로 로드되면 3초 후 대시보드로 자동으로 돌아갑니다.",
   "settings.autoload_home_title": "자동 로딩 후 홈으로",
-  "settings.autoload_home_desc": "모든 페이로드가 성공적으로 로드되면 3초 후 PS5 홈 화면으로 이동하고 브라우저를 닫습니다. Payload Manager가 직접 브라우저를 연 경우에만 적용됩니다."
+  "settings.autoload_home_desc": "모든 페이로드가 성공적으로 로드되면 3초 후 PS5 홈 화면으로 이동하고 브라우저를 닫습니다. Payload Manager가 직접 브라우저를 연 경우에만 적용됩니다.",
+  "settings.autoload_choice_title": "왼쪽 / 오른쪽 자동 실행",
+  "settings.autoload_choice_desc": "자동 실행 타이머를 선택 화면으로 바꿉니다. 왼쪽은 GameOS, 오른쪽은 Linux입니다. 각 방향의 시퀀스는 자동 실행 탭에서 따로 설정하며, 선택하기 전에는 아무것도 로드되지 않습니다.",
+  "autoload.side_left": "왼쪽",
+  "autoload.side_right": "오른쪽",
+  "autoload.adding_to": "추가 대상: {{side}}",
+  "autoload_overlay.choose_title": "로드할 항목 선택",
+  "autoload_overlay.choose_hint": "왼쪽 또는 오른쪽을 누른 다음 X를 누르세요.",
+  "autoload_overlay.choose_failed": "시퀀스를 시작할 수 없습니다. 다시 시도하세요."
 }

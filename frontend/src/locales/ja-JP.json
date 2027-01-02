@@ -259,5 +259,13 @@
   "settings.autoload_return_title": "自動読み込み後に戻る",
   "settings.autoload_return_desc": "すべてのペイロードの読み込みに成功したら、3秒後にダッシュボードに自動的に戻ります。",
   "settings.autoload_home_title": "自動読み込み後にホームへ",
-  "settings.autoload_home_desc": "すべてのペイロードの読み込みに成功したら、3秒後にPS5のホーム画面に移動し、ブラウザを閉じます。Payload Managerがブラウザを開いた場合のみ有効です。"
+  "settings.autoload_home_desc": "すべてのペイロードの読み込みに成功したら、3秒後にPS5のホーム画面に移動し、ブラウザを閉じます。Payload Managerがブラウザを開いた場合のみ有効です。",
+  "settings.autoload_choice_title": "左右選択の自動実行",
+  "settings.autoload_choice_desc": "自動実行のタイマーを選択画面に置き換えます。左は GameOS、右は Linux です。左右それぞれのシーケンスを自動実行タブで設定でき、選択するまで何も読み込まれません。",
+  "autoload.side_left": "左",
+  "autoload.side_right": "右",
+  "autoload.adding_to": "追加先: {{side}}",
+  "autoload_overlay.choose_title": "読み込む内容を選択",
+  "autoload_overlay.choose_hint": "左または右を押してから X を押してください。",
+  "autoload_overlay.choose_failed": "シーケンスを開始できませんでした。もう一度お試しください。"
 }

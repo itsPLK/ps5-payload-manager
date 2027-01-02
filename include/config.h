@@ -17,6 +17,7 @@ typedef struct PldmgrConfig {
     int  show_dashboard_icons;   /* Default: 1  (on) */
     int  multi_sources_enabled;  /* Default: 0  (off) */
     int  payload_api_enabled;    /* Default: 1  (on)  /api/v1/, see PAYLOAD_API.md */
+    int  autoload_choice;        /* Default: 0  (off) left/right choice instead of the delay */
 } PldmgrConfig;
 
 /* Read all config values from PLDMGR_CONFIG_PATH.
@@ -37,8 +38,8 @@ enum { CONFIG_INVALID = -2 };
  * Handles AUTOLOAD_ENABLED, AUTO_BROWSER_OPEN, AUTOLOAD_DELAY,
  * KILL_DISC_PLAYER_ON_STARTUP, SCAN_USB_PAYLOADS, AUTO_INSTALL_APP,
  * MULTI_SOURCES_ENABLED, SHOW_DASHBOARD_ICONS, AUTOLOAD_RETURN_TO_DASHBOARD,
- * AUTOLOAD_RETURN_HOME, PAYLOAD_API_ENABLED,
- * and AUTOLOAD_LIST.
+ * AUTOLOAD_RETURN_HOME, PAYLOAD_API_ENABLED, AUTOLOAD_CHOICE,
+ * AUTOLOAD_LIST and AUTOLOAD_LIST_RIGHT.
  * Booleans must be JSON booleans; delay is an integer from 0 to 3600 seconds.
  * Returns 0, CONFIG_INVALID for bad input, or -1 for persistence failure.
  * All input is validated first; each file publishes atomically, but a multi-file

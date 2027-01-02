@@ -90,6 +90,11 @@ static void scalar(void) {
     CHECK(!config_handle_set_json("{\"AUTOLOAD_DELAY\":3600}"));
     CHECK(!config_upsert_value("CUSTOM", "keep")); CHECK(!config_write_last_update(999)); CHECK(!config_handle_set_json("{\"AUTOLOAD_DELAY\":5}"));
     char *saved=read_text(PLDMGR_CONFIG_PATH); CHECK(strstr(saved,"CUSTOM=keep\n")); free(saved);
+    CHECK(cfg.autoload_choice==0);
+    CHECK(!config_handle_set_json("{\"AUTOLOAD_CHOICE\":true,\"AUTOLOAD_LIST\":\"local/l\",\"AUTOLOAD_LIST_RIGHT\":\"local/r,!5\"}"));
+    CHECK(!config_handle_set_json("{\"AUTOLOAD_DELAY\":5}")); config_read(&cfg); CHECK(cfg.autoload_choice==1);
+    expect_text(AUTOLOAD_CONFIG_PATH,"local/l\n"); expect_text(AUTOLOAD_RIGHT_CONFIG_PATH,"local/r\n!5\n");
+    CHECK(config_handle_set_json("{\"AUTOLOAD_CHOICE\":1}")==CONFIG_INVALID); CHECK(config_handle_set_json("{\"AUTOLOAD_LIST_RIGHT\":null}")==CONFIG_INVALID);
     puts("Config: individual settings, false/zero, timestamps, Unicode, empty and array lists passed");
 }
 static void validation(void) {

@@ -265,5 +265,13 @@
   "settings.autoload_return_title": "Возврат после автозагрузки",
   "settings.autoload_return_desc": "Автоматически возвращаться на главную через 3 секунды после успешной загрузки всех пейлоадов.",
   "settings.autoload_home_title": "Домой после автозагрузки",
-  "settings.autoload_home_desc": "Переходить на главный экран PS5 через 3 секунды после успешной загрузки всех пейлоадов, закрывая браузер. Работает, только если браузер открыл сам Payload Manager."
+  "settings.autoload_home_desc": "Переходить на главный экран PS5 через 3 секунды после успешной загрузки всех пейлоадов, закрывая браузер. Работает, только если браузер открыл сам Payload Manager.",
+  "settings.autoload_choice_title": "Автозагрузка влево / вправо",
+  "settings.autoload_choice_desc": "Заменяет таймер автозагрузки выбором: влево для GameOS, вправо для Linux. У каждой стороны своя последовательность на вкладке автозагрузки, и ничего не загрузится, пока вы не выберете.",
+  "autoload.side_left": "Влево",
+  "autoload.side_right": "Вправо",
+  "autoload.adding_to": "Добавление в: {{side}}",
+  "autoload_overlay.choose_title": "Выберите, что загрузить",
+  "autoload_overlay.choose_hint": "Нажмите влево или вправо, затем X.",
+  "autoload_overlay.choose_failed": "Не удалось запустить последовательность. Попробуйте ещё раз."
 }

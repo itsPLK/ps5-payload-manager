@@ -39,6 +39,7 @@ The **Autoload** tab runs a sequence of payloads every time Payload Manager star
 
 - **Autoload Delay** (in Settings) is the wait *before* the sequence starts.
 - **Add Delay** inserts a pause *between* two entries, for payloads that need time to start before the next one is sent.
+- **Left / Right Autoload** (in Settings, off by default) replaces the delay with a choice. The Autoload tab then has two separate sequences: **left** for GameOS and **right** for Linux. At startup, press left or right and then X; nothing loads until you choose. The left side is your existing sequence. Keep **Auto-open Browser** on so the choice appears by itself.
 
 **If `elfldr` is in your autoload list**, put it at the end of the list or add a delay of a few seconds right after it. Launching `elfldr` replaces the loader that is already running, and the new one needs a moment to start. Payloads sent during that moment can fail. You only need `elfldr` in the list if you want to send payloads remotely from other devices.
 

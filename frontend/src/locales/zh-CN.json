@@ -259,5 +259,13 @@
   "settings.autoload_return_title": "自动加载后返回",
   "settings.autoload_return_desc": "所有载荷成功加载后，等待 3 秒自动返回主页。",
   "settings.autoload_home_title": "自动加载后回到主屏幕",
-  "settings.autoload_home_desc": "所有载荷成功加载 3 秒后返回 PS5 主屏幕并关闭浏览器。仅在浏览器由 Payload Manager 自动打开时生效。"
+  "settings.autoload_home_desc": "所有载荷成功加载 3 秒后返回 PS5 主屏幕并关闭浏览器。仅在浏览器由 Payload Manager 自动打开时生效。",
+  "settings.autoload_choice_title": "左 / 右自动加载",
+  "settings.autoload_choice_desc": "用选择界面取代自动加载倒计时：左侧为 GameOS，右侧为 Linux。两侧在自动加载标签页中各有独立序列，选择之前不会加载任何内容。",
+  "autoload.side_left": "左",
+  "autoload.side_right": "右",
+  "autoload.adding_to": "添加到：{{side}}",
+  "autoload_overlay.choose_title": "选择要加载的内容",
+  "autoload_overlay.choose_hint": "按左或右，然后按 X。",
+  "autoload_overlay.choose_failed": "无法启动序列，请重试。"
 }

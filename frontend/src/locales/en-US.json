@@ -261,5 +261,13 @@
   "settings.autoload_return_title": "Return After Autoload",
   "settings.autoload_return_desc": "Automatically return to the dashboard 3 seconds after all payloads load successfully.",
   "settings.autoload_home_title": "Go Home After Autoload",
-  "settings.autoload_home_desc": "Go to the PS5 home screen 3 seconds after all payloads load successfully, closing the browser. Only applies when Payload Manager opened the browser itself."
+  "settings.autoload_home_desc": "Go to the PS5 home screen 3 seconds after all payloads load successfully, closing the browser. Only applies when Payload Manager opened the browser itself.",
+  "settings.autoload_choice_title": "Left / Right Autoload",
+  "settings.autoload_choice_desc": "Replace the autoload timer with a choice: left for GameOS, right for Linux. Each side has its own sequence in the Autoload tab, and nothing loads until you choose.",
+  "autoload.side_left": "Left",
+  "autoload.side_right": "Right",
+  "autoload.adding_to": "Adding to: {{side}}",
+  "autoload_overlay.choose_title": "Choose What to Load",
+  "autoload_overlay.choose_hint": "Press left or right, then X.",
+  "autoload_overlay.choose_failed": "Could not start the sequence. Try again."
 }

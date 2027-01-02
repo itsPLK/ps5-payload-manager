@@ -3,7 +3,8 @@
 
 typedef enum {
     AUTOLOAD_DISABLED, AUTOLOAD_WAITING, AUTOLOAD_COUNTDOWN, AUTOLOAD_EXECUTING,
-    AUTOLOAD_DONE, AUTOLOAD_ABORTED, AUTOLOAD_FAILED
+    AUTOLOAD_DONE, AUTOLOAD_ABORTED, AUTOLOAD_FAILED,
+    AUTOLOAD_CHOOSING /* Waiting, without a timeout, for left or right. */
 } AutoloadState;
 
 typedef struct {
@@ -24,6 +25,10 @@ typedef struct {
 int pldmgr_autoload_start(void);
 void pldmgr_autoload_stop(void);
 void pldmgr_autoload_abort(void);
+/* Answer the left/right choice. The first answer wins; returns -1 when no
+ * choice is pending. */
+typedef enum { AUTOLOAD_SIDE_NONE, AUTOLOAD_SIDE_LEFT, AUTOLOAD_SIDE_RIGHT } AutoloadSide;
+int pldmgr_autoload_choose(AutoloadSide side);
 /* Ignore reset while waiting/counting/executing; clear terminal display only. */
 void pldmgr_autoload_reset(void);
 /* Pure readers. Signal readiness separately after authorizing frontend access. */

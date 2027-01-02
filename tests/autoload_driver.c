@@ -192,6 +192,42 @@ static void return_home(void) {
     CHECK(now_ms()-begin<200 && home_calls==0);
     puts("Autoload return home: clean run after delay; not when off, failed, skipped, browser not opened by us or closed, dismissed, disabled meanwhile or stopped");
 }
+static void choice_run(const char *left,const char *right,int browser) {
+    PldmgrConfig cfg={.autoload_enabled=1,.auto_browser_open=browser,.autoload_delay=3600,.autoload_choice=1};
+    CHECK(!config_write(&cfg)); launches=0;
+    CHECK(!write_file_text(AUTOLOAD_CONFIG_PATH,left,strlen(left)));
+    unlink(AUTOLOAD_RIGHT_CONFIG_PATH);
+    if(right)CHECK(!write_file_text(AUTOLOAD_RIGHT_CONFIG_PATH,right,strlen(right)));
+    CHECK(!pldmgr_autoload_start());
+}
+static void choice(void) {
+    CHECK(pldmgr_autoload_choose(AUTOLOAD_SIDE_LEFT)==-1);
+    for(int browser=0;browser<2;browser++) {
+        /* Neither time, frontend readiness nor reset may start a sequence. */
+        choice_run("local/left","local/right\nlocal/right2",browser); AutoloadSnapshot snapshot=wait_state(AUTOLOAD_CHOOSING);
+        CHECK(!strcmp(pldmgr_autoload_state_name(snapshot.state),"choosing") && snapshot.remaining==0);
+        pldmgr_autoload_frontend_ready(); pldmgr_autoload_reset(); usleep(300000);
+        pldmgr_autoload_get_snapshot(&snapshot); CHECK(snapshot.state==AUTOLOAD_CHOOSING && !launches);
+        CHECK(pldmgr_autoload_choose(AUTOLOAD_SIDE_NONE)==-1);
+        CHECK(!pldmgr_autoload_choose(AUTOLOAD_SIDE_RIGHT)); CHECK(pldmgr_autoload_choose(AUTOLOAD_SIDE_LEFT)==-1);
+        snapshot=wait_state(AUTOLOAD_DONE); CHECK(!strcmp(snapshot.list,"local/right,local/right2") && launches==2); pldmgr_autoload_stop();
+        choice_run("local/left","local/right",browser); wait_state(AUTOLOAD_CHOOSING); CHECK(!pldmgr_autoload_choose(AUTOLOAD_SIDE_LEFT));
+        snapshot=wait_state(AUTOLOAD_DONE); CHECK(!strcmp(snapshot.list,"local/left") && launches==1); pldmgr_autoload_stop();
+    }
+    choice_run("local/left",NULL,1); wait_state(AUTOLOAD_CHOOSING); CHECK(!pldmgr_autoload_choose(AUTOLOAD_SIDE_RIGHT));
+    CHECK(wait_state(AUTOLOAD_DONE).total==0 && !launches); pldmgr_autoload_stop();
+    choice_run("local/left","!x",1); wait_state(AUTOLOAD_CHOOSING); CHECK(!pldmgr_autoload_choose(AUTOLOAD_SIDE_RIGHT));
+    wait_state(AUTOLOAD_FAILED); CHECK(!launches); pldmgr_autoload_stop();
+    choice_run("local/left","local/right",1); wait_state(AUTOLOAD_CHOOSING); pldmgr_autoload_abort();
+    wait_state(AUTOLOAD_ABORTED); CHECK(pldmgr_autoload_choose(AUTOLOAD_SIDE_LEFT)==-1); pldmgr_autoload_stop();
+    choice_run("local/left","local/right",1); wait_state(AUTOLOAD_CHOOSING); long long begin=now_ms(); pldmgr_autoload_stop();
+    CHECK(now_ms()-begin<1000 && !launches && created==joined);
+    CHECK(!write_file_text(AUTOLOAD_CONFIG_PATH,"a\nb\n",4)); CHECK(!write_file_text(AUTOLOAD_RIGHT_CONFIG_PATH,"b\n",2));
+    CHECK(!pldmgr_autoload_update_config_entry("b",NULL));
+    char *text; size_t size; CHECK(!read_file_text(AUTOLOAD_CONFIG_PATH,&text,&size)); CHECK(!strcmp(text,"a\n")); free(text);
+    CHECK(!read_file_text(AUTOLOAD_RIGHT_CONFIG_PATH,&text,&size)); CHECK(size==0); free(text);
+    puts("Autoload choice: waits without a timer, loads only the first chosen side, aborts/stops cleanly and remaps both lists");
+}
 static void thread_failure(void) {
     setup("local/ok",0,0);fail_thread=1;CHECK(pldmgr_autoload_start()==-1);wait_state(AUTOLOAD_FAILED);pldmgr_autoload_stop();
     fail_thread=0;CHECK(!pldmgr_autoload_start());wait_state(AUTOLOAD_DONE);pldmgr_autoload_stop();CHECK(created==1 && joined==1 && launches==1);
@@ -202,6 +238,6 @@ int main(int argc,char **argv) {
     if(!strcmp(argv[1],"counters"))counters();else if(!strcmp(argv[1],"reset"))active_reset();
     else if(!strcmp(argv[1],"wait")||!strcmp(argv[1],"delay")||!strcmp(argv[1],"send"))cancellable(argv[1]);
     else if(!strcmp(argv[1],"progress"))delay_progress();else if(!strcmp(argv[1],"snapshot"))snapshot_file();else if(!strcmp(argv[1],"invalid"))invalid();
-    else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else if(!strcmp(argv[1],"home"))return_home();else return 2;
+    else if(!strcmp(argv[1],"concurrency"))concurrency();else if(!strcmp(argv[1],"thread"))thread_failure();else if(!strcmp(argv[1],"unicode"))unicode_name();else if(!strcmp(argv[1],"allocation"))allocation_failure();else if(!strcmp(argv[1],"timeout"))frontend_timeout();else if(!strcmp(argv[1],"home"))return_home();else if(!strcmp(argv[1],"choice"))choice();else return 2;
     return 0;
 }
