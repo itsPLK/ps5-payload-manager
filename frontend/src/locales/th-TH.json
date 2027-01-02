@@ -259,5 +259,13 @@
   "settings.autoload_return_title": "กลับหลังโหลดอัตโนมัติ",
   "settings.autoload_return_desc": "กลับไปยังแดชบอร์ดโดยอัตโนมัติ 3 วินาทีหลังจากโหลดเพย์โหลดทั้งหมดสำเร็จ",
   "settings.autoload_home_title": "ไปหน้าหลักหลังโหลดอัตโนมัติ",
-  "settings.autoload_home_desc": "ไปยังหน้าหลักของ PS5 3 วินาทีหลังจากโหลดเพย์โหลดทั้งหมดสำเร็จ และปิดเบราว์เซอร์ ใช้ได้เฉพาะเมื่อ Payload Manager เป็นผู้เปิดเบราว์เซอร์เอง"
+  "settings.autoload_home_desc": "ไปยังหน้าหลักของ PS5 3 วินาทีหลังจากโหลดเพย์โหลดทั้งหมดสำเร็จ และปิดเบราว์เซอร์ ใช้ได้เฉพาะเมื่อ Payload Manager เป็นผู้เปิดเบราว์เซอร์เอง",
+  "settings.autoload_choice_title": "โหลดอัตโนมัติ ซ้าย / ขวา",
+  "settings.autoload_choice_desc": "แทนที่ตัวจับเวลาการโหลดอัตโนมัติด้วยการเลือก: ซ้ายสำหรับ GameOS ขวาสำหรับ Linux แต่ละด้านมีลำดับของตัวเองในแท็บโหลดอัตโนมัติ และจะไม่โหลดอะไรจนกว่าคุณจะเลือก",
+  "autoload.side_left": "ซ้าย",
+  "autoload.side_right": "ขวา",
+  "autoload.adding_to": "เพิ่มไปที่: {{side}}",
+  "autoload_overlay.choose_title": "เลือกสิ่งที่จะโหลด",
+  "autoload_overlay.choose_hint": "กดซ้ายหรือขวา แล้วกด X",
+  "autoload_overlay.choose_failed": "ไม่สามารถเริ่มลำดับได้ โปรดลองอีกครั้ง"
 }

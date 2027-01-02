@@ -261,5 +261,13 @@
   "settings.autoload_return_title": "Rückkehr nach Autoload",
   "settings.autoload_return_desc": "3 Sekunden nach dem erfolgreichen Laden aller Payloads automatisch zum Dashboard zurückkehren.",
   "settings.autoload_home_title": "Startbildschirm nach Autoload",
-  "settings.autoload_home_desc": "3 Sekunden nach dem erfolgreichen Laden aller Payloads zum PS5-Startbildschirm wechseln und den Browser schließen. Gilt nur, wenn Payload Manager den Browser selbst geöffnet hat."
+  "settings.autoload_home_desc": "3 Sekunden nach dem erfolgreichen Laden aller Payloads zum PS5-Startbildschirm wechseln und den Browser schließen. Gilt nur, wenn Payload Manager den Browser selbst geöffnet hat.",
+  "settings.autoload_choice_title": "Autoload Links / Rechts",
+  "settings.autoload_choice_desc": "Ersetzt den Autoload-Timer durch eine Auswahl: links für GameOS, rechts für Linux. Jede Seite hat ihre eigene Sequenz im Autoload-Tab, und nichts wird geladen, bevor du wählst.",
+  "autoload.side_left": "Links",
+  "autoload.side_right": "Rechts",
+  "autoload.adding_to": "Hinzufügen zu: {{side}}",
+  "autoload_overlay.choose_title": "Was soll geladen werden?",
+  "autoload_overlay.choose_hint": "Drücke links oder rechts und dann X.",
+  "autoload_overlay.choose_failed": "Die Sequenz konnte nicht gestartet werden. Versuche es erneut."
 }

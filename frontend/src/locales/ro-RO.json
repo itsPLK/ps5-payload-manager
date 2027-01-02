@@ -263,5 +263,13 @@
   "settings.autoload_return_title": "Revenire după încărcarea automată",
   "settings.autoload_return_desc": "Revino automat la panoul principal la 3 secunde după încărcarea cu succes a tuturor payload-urilor.",
   "settings.autoload_home_title": "Ecranul principal după încărcarea automată",
-  "settings.autoload_home_desc": "Mergi la ecranul principal al PS5 la 3 secunde după încărcarea cu succes a tuturor payload-urilor, închizând browserul. Se aplică doar dacă Payload Manager a deschis browserul."
+  "settings.autoload_home_desc": "Mergi la ecranul principal al PS5 la 3 secunde după încărcarea cu succes a tuturor payload-urilor, închizând browserul. Se aplică doar dacă Payload Manager a deschis browserul.",
+  "settings.autoload_choice_title": "Rulare automată stânga / dreapta",
+  "settings.autoload_choice_desc": "Înlocuiește temporizatorul rulării automate cu o alegere: stânga pentru GameOS, dreapta pentru Linux. Fiecare parte are propria secvență în fila de rulare automată și nimic nu se încarcă până nu alegi.",
+  "autoload.side_left": "Stânga",
+  "autoload.side_right": "Dreapta",
+  "autoload.adding_to": "Se adaugă la: {{side}}",
+  "autoload_overlay.choose_title": "Alege ce se încarcă",
+  "autoload_overlay.choose_hint": "Apasă stânga sau dreapta, apoi X.",
+  "autoload_overlay.choose_failed": "Secvența nu a putut fi pornită. Încearcă din nou."
 }

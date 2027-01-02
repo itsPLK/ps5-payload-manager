@@ -98,10 +98,21 @@ let autoloadStatus = {
   list: "goldhen_v2.4b17.elf,etaHEN_1.8.elf"
 };
 
-const autoloadList = autoloadStatus.list.split(',');
+let autoloadList = autoloadStatus.list.split(',');
+let autoloadConfig = {
+  AUTOLOAD_ENABLED: true,
+  AUTOLOAD_LIST: autoloadStatus.list,
+  AUTOLOAD_CHOICE: process.env.MOCK_AUTOLOAD_CHOICE === '1',
+  AUTOLOAD_LIST_RIGHT: "linux_loader.elf"
+};
+// MOCK_AUTOLOAD_CHOICE=1 starts on the left/right choice instead of the timer.
+if (autoloadConfig.AUTOLOAD_CHOICE) {
+  autoloadStatus = { ...autoloadStatus, state: 'choosing', remaining: 0, total: 0, current: '', list: '' };
+}
 let simulationTicks = 0;
 
 setInterval(() => {
+  if (autoloadStatus.state === 'choosing') return;
   if (autoloadStatus.remaining > 0) {
     autoloadStatus.remaining--;
     if (autoloadStatus.remaining === 0) {
@@ -161,8 +172,7 @@ app.get('/get_config', (req, res) => {
   res.json({
     AUTOLOAD_RETURN_TO_DASHBOARD: false,
     AUTOLOAD_RETURN_HOME: false,
-    AUTOLOAD_ENABLED: true,
-    AUTOLOAD_LIST: "goldhen_v2.4b17.elf,etaHEN_1.8.elf",
+    ...autoloadConfig,
     LAST_REPOSITORY_UPDATE: lastRepositoryUpdate,
     AUTO_INSTALL_APP: true,
     MULTI_SOURCES_ENABLED: true
@@ -274,6 +284,7 @@ app.post('/repository_install', (req, res) => {
 
 app.post('/set_config', (req, res) => {
   console.log('Received Config:', req.body);
+  for (const key of Object.keys(autoloadConfig)) if (key in req.body) autoloadConfig[key] = req.body[key];
   logs.push(`[PLDMGR] Config updated: ${JSON.stringify(req.body)}`);
   res.send('OK');
 });
@@ -296,7 +307,19 @@ app.post('/manage\\:upload', (req, res) => {
   res.send('OK');
 });
 
+app.post('/autoload_choose', (req, res) => {
+  const { side } = req.query;
+  if (side !== 'left' && side !== 'right') return res.status(400).json({ error: 'side must be left or right' });
+  if (autoloadStatus.state !== 'choosing') return res.status(409).json({ error: 'No autoload choice is pending' });
+  const list = side === 'right' ? autoloadConfig.AUTOLOAD_LIST_RIGHT : autoloadConfig.AUTOLOAD_LIST;
+  autoloadList = list.split(',').filter(item => item && !item.startsWith('!'));
+  autoloadStatus = { remaining: 0, total: autoloadList.length, done: 0, current: autoloadList[0] || 'DONE', list };
+  logs.push(`[PLDMGR] Autoload choice: ${side}`);
+  res.send('OK');
+});
+
 app.post('/abort', (req, res) => {
+  delete autoloadStatus.state;
   logs.push(`[PLDMGR] Autoload sequence aborted by user`);
   autoloadStatus.remaining = -1;
   autoloadStatus.current = "IDLE";

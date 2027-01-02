@@ -43,6 +43,7 @@ export default defineConfig({
       '/loadpayload:': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/manage:': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/abort': { target: 'http://127.0.0.1:8081', changeOrigin: false },
+      '/autoload_choose': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/autoload_clear': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       '/events': {
         target: 'http://127.0.0.1:8081',

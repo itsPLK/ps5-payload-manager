@@ -1,16 +1,18 @@
 function encode(state) {
-  return { AUTOLOAD_ENABLED: state.enabled,
-    AUTOLOAD_LIST: state.list.map(item => item === 'DELAY' ? '!1000' : item).join(',') }
+  const csv = list => list.map(item => item === 'DELAY' ? '!1000' : item).join(',')
+  return { AUTOLOAD_ENABLED: state.enabled, AUTOLOAD_LIST: csv(state.list),
+    // Never write a right-hand list that the backend did not report.
+    ...(state.listRight ? { AUTOLOAD_LIST_RIGHT: csv(state.listRight) } : {}) }
 }
 function key(state) {
   const value = encode(state)
-  return `${value.AUTOLOAD_ENABLED}:${value.AUTOLOAD_LIST}`
+  return JSON.stringify(value)
 }
 
 // One editor owns its draft and serial save queue. Updates publish immediately;
 // a completed request drains the latest draft, including edits made during it.
 export function createAutoloadEditorSession() {
-  let state = { initialized: false, enabled: false, list: [], saving: false, error: false }
+  let state = { initialized: false, enabled: false, list: [], listRight: null, saving: false, error: false }
   let savedKey = null, inFlight = null, exitKey = null, save
   const listeners = new Set()
   const publish = update => {
@@ -42,7 +44,8 @@ export function createAutoloadEditorSession() {
         typeof config?.AUTOLOAD_LIST === 'string'
       if (state.initialized || !valid) return
       state = { ...state, initialized: true, enabled: config.AUTOLOAD_ENABLED === true ||
-        config.AUTOLOAD_ENABLED === 'true', list: config.AUTOLOAD_LIST.split(',').filter(Boolean) }
+        config.AUTOLOAD_ENABLED === 'true', list: config.AUTOLOAD_LIST.split(',').filter(Boolean),
+        listRight: typeof config.AUTOLOAD_LIST_RIGHT === 'string' ? config.AUTOLOAD_LIST_RIGHT.split(',').filter(Boolean) : null }
       savedKey = key(state)
       publish({})
     },

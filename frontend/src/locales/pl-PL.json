@@ -265,5 +265,13 @@
   "settings.autoload_return_title": "Powrót po autoloadzie",
   "settings.autoload_return_desc": "Automatycznie wróć do pulpitu 3 sekundy po pomyślnym załadowaniu wszystkich payloadów.",
   "settings.autoload_home_title": "Ekran główny po autoloadzie",
-  "settings.autoload_home_desc": "Przejdź do ekranu głównego PS5 3 sekundy po pomyślnym załadowaniu wszystkich payloadów, zamykając przeglądarkę. Działa tylko, gdy przeglądarkę otworzył Payload Manager."
+  "settings.autoload_home_desc": "Przejdź do ekranu głównego PS5 3 sekundy po pomyślnym załadowaniu wszystkich payloadów, zamykając przeglądarkę. Działa tylko, gdy przeglądarkę otworzył Payload Manager.",
+  "settings.autoload_choice_title": "Autostart lewo / prawo",
+  "settings.autoload_choice_desc": "Zastępuje odliczanie autostartu wyborem: lewo dla GameOS, prawo dla Linux. Każda strona ma własną sekwencję w zakładce autostartu i nic nie zostanie załadowane, dopóki nie wybierzesz.",
+  "autoload.side_left": "Lewo",
+  "autoload.side_right": "Prawo",
+  "autoload.adding_to": "Dodawanie do: {{side}}",
+  "autoload_overlay.choose_title": "Wybierz, co załadować",
+  "autoload_overlay.choose_hint": "Naciśnij lewo lub prawo, a potem X.",
+  "autoload_overlay.choose_failed": "Nie udało się uruchomić sekwencji. Spróbuj ponownie."
 }

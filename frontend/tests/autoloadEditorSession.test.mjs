@@ -21,6 +21,17 @@ test('unloaded settings and refreshes cannot save defaults or replace the editor
   assert.deepEqual(session.getSnapshot().list, ['a', 'b'])
   assert.equal(session.getSnapshot().enabled, false)
 })
+test('left and right sequences save together and an unreported right list is never written', async () => {
+  const session = createAutoloadEditorSession(), calls = []
+  session.setSave(async value => { calls.push(value); return true })
+  session.initialize({ AUTOLOAD_ENABLED: true, AUTOLOAD_LIST: 'a', AUTOLOAD_LIST_RIGHT: '' })
+  session.edit(state => ({ listRight: [...state.listRight, 'linux', '!500'] })); await tick()
+  assert.deepEqual(calls, [{ AUTOLOAD_ENABLED: true, AUTOLOAD_LIST: 'a', AUTOLOAD_LIST_RIGHT: 'linux,!500' }])
+  assert.deepEqual(session.getSnapshot().list, ['a'])
+  const older = fixture()
+  older.session.edit({ list: ['b'] })
+  assert.equal('AUTOLOAD_LIST_RIGHT' in older.calls[0].value, false)
+})
 test('rapid edits serialize requests and coalesce the newest complete draft', async () => {
   const { session, calls } = fixture()
   session.edit({ list: ['b', 'a', 'c'] })

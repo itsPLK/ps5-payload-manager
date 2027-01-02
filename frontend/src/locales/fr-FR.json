@@ -263,5 +263,13 @@
   "settings.autoload_return_title": "Retour après le chargement automatique",
   "settings.autoload_return_desc": "Revenir automatiquement au tableau de bord 3 secondes après le chargement réussi de tous les payloads.",
   "settings.autoload_home_title": "Accueil après le chargement automatique",
-  "settings.autoload_home_desc": "Aller à l'écran d'accueil de la PS5 3 secondes après le chargement réussi de tous les payloads, en fermant le navigateur. S'applique uniquement si Payload Manager a ouvert le navigateur lui-même."
+  "settings.autoload_home_desc": "Aller à l'écran d'accueil de la PS5 3 secondes après le chargement réussi de tous les payloads, en fermant le navigateur. S'applique uniquement si Payload Manager a ouvert le navigateur lui-même.",
+  "settings.autoload_choice_title": "Lancement auto gauche / droite",
+  "settings.autoload_choice_desc": "Remplace le minuteur du lancement auto par un choix : gauche pour GameOS, droite pour Linux. Chaque côté a sa propre séquence dans l'onglet de lancement auto, et rien n'est chargé avant votre choix.",
+  "autoload.side_left": "Gauche",
+  "autoload.side_right": "Droite",
+  "autoload.adding_to": "Ajout à : {{side}}",
+  "autoload_overlay.choose_title": "Choisissez quoi charger",
+  "autoload_overlay.choose_hint": "Appuyez sur gauche ou droite, puis sur X.",
+  "autoload_overlay.choose_failed": "Impossible de démarrer la séquence. Réessayez."
 }

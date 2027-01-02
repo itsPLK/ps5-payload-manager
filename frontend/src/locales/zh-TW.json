@@ -259,5 +259,13 @@
   "settings.autoload_return_title": "自動載入後返回",
   "settings.autoload_return_desc": "所有 Payload 成功載入後，等待 3 秒自動返回主頁。",
   "settings.autoload_home_title": "自動載入後回到主畫面",
-  "settings.autoload_home_desc": "所有 Payload 成功載入 3 秒後返回 PS5 主畫面並關閉瀏覽器。僅在瀏覽器由 Payload Manager 自動開啟時生效。"
+  "settings.autoload_home_desc": "所有 Payload 成功載入 3 秒後返回 PS5 主畫面並關閉瀏覽器。僅在瀏覽器由 Payload Manager 自動開啟時生效。",
+  "settings.autoload_choice_title": "左 / 右自動載入",
+  "settings.autoload_choice_desc": "以選擇畫面取代自動載入倒數：左側為 GameOS，右側為 Linux。兩側在自動載入分頁中各有獨立順序，選擇之前不會載入任何內容。",
+  "autoload.side_left": "左",
+  "autoload.side_right": "右",
+  "autoload.adding_to": "新增至：{{side}}",
+  "autoload_overlay.choose_title": "選擇要載入的內容",
+  "autoload_overlay.choose_hint": "按左或右，然後按 X。",
+  "autoload_overlay.choose_failed": "無法啟動順序，請再試一次。"
 }

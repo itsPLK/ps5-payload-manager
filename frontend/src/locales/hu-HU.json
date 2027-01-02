@@ -261,5 +261,13 @@
   "settings.autoload_return_title": "Visszatérés autoload után",
   "settings.autoload_return_desc": "Automatikus visszatérés a dashboardra 3 másodperccel az összes payload sikeres betöltése után.",
   "settings.autoload_home_title": "Kezdőképernyő autoload után",
-  "settings.autoload_home_desc": "Ugrás a PS5 kezdőképernyőjére 3 másodperccel az összes payload sikeres betöltése után, a böngésző bezárásával. Csak akkor működik, ha a böngészőt a Payload Manager nyitotta meg."
+  "settings.autoload_home_desc": "Ugrás a PS5 kezdőképernyőjére 3 másodperccel az összes payload sikeres betöltése után, a böngésző bezárásával. Csak akkor működik, ha a böngészőt a Payload Manager nyitotta meg.",
+  "settings.autoload_choice_title": "Bal / jobb autoload",
+  "settings.autoload_choice_desc": "Az autoload időzítőjét választásra cseréli: bal a GameOS, jobb a Linux. Mindkét oldalnak saját szekvenciája van az Autoload lapon, és semmi sem töltődik be, amíg nem választasz.",
+  "autoload.side_left": "Bal",
+  "autoload.side_right": "Jobb",
+  "autoload.adding_to": "Hozzáadás ide: {{side}}",
+  "autoload_overlay.choose_title": "Válaszd ki, mi töltődjön be",
+  "autoload_overlay.choose_hint": "Nyomd meg a balra vagy jobbra gombot, majd az X-et.",
+  "autoload_overlay.choose_failed": "A szekvencia nem indítható el. Próbáld újra."
 }
